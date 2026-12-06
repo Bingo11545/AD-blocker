@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FUTURE XY AdBlocker · Settings</title>
+    <link rel="stylesheet" href="../assets/theme.css" />
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body class="page">
+    <header class="topbar">
+      <div class="brand">
+        <img class="logo" src="../assets/icons/icon48.png" alt="" width="34" height="34" />
+        <div class="brand-text">
+          <span class="brand-title">FUTURE <em>XY</em></span>
+          <span class="brand-sub">AdBlocker</span>
+        </div>
+      </div>
+      <nav class="nav">
+        <a href="../dashboard/dashboard.html">Dashboard</a>
+        <a href="settings.html" class="active" aria-current="page">Settings</a>
+      </nav>
+      <div class="topbar-status">
+        <span class="pill idle" id="engineStatus">Loading</span>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <header class="page-head">
+        <span class="eyebrow">Configuration</span>
+        <h1>Filtering &amp; privacy settings</h1>
+        <p class="muted">
+          Everything is stored in this browser profile. Changes apply immediately to all open tabs
+          for new requests; reload a page to re-run cosmetic filtering.
+        </p>
+      </header>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Protection mode</h2>
+            <p class="dim small">Pick a preset, then fine-tune individual switches below.</p>
+          </div>
+        </div>
+        <div class="mode-grid" id="modeCards"></div>
+        <div class="strict-note">
+          <strong>Strict mode is not a free upgrade.</strong> It also blocks fingerprinting,
+          telemetry and session-replay scripts, and enables aggressive element hiding. That can break
+          single sign-on widgets, embedded players, analytics-driven A/B tests, comment systems,
+          cookie banners and “sign in with” flows on some websites. If a site misbehaves, whitelist it
+          or switch to Balanced.
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Blocking categories</h2>
+            <p class="dim small">Each switch maps to real rule sets and content script behaviour.</p>
+          </div>
+        </div>
+        <div class="switch-list" id="blockingSwitches"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Filter lists</h2>
+            <p class="dim small">
+              Bundled rulesets are shipped with the extension. Remote lists are downloaded, validated
+              and converted to Manifest V3 rules locally.
+            </p>
+          </div>
+          <div class="head-actions">
+            <label class="auto-update">
+              <input type="checkbox" id="autoUpdate" />
+              <span>Auto-update</span>
+            </label>
+            <button class="btn small" id="updateLists" type="button">Update now</button>
+          </div>
+        </div>
+
+        <h3 class="sub-head">Bundled rulesets</h3>
+        <div class="list-rows" id="builtinLists"></div>
+
+        <h3 class="sub-head">Remote lists</h3>
+        <div class="list-rows" id="remoteLists"></div>
+        <p class="dim small list-hint">
+          Downloads use HTTPS, are capped to respect Chrome's dynamic rule limit, and are validated
+          line by line. Unsupported EasyList syntax (regular expressions, <code>$csp</code>,
+          <code>$redirect</code>, generic cosmetic rules) is skipped and counted, never silently
+          applied.
+        </p>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Custom filter rules</h2>
+            <p class="dim small">
+              EasyList-compatible syntax, one rule per line. Plain hostnames are accepted too.
+            </p>
+          </div>
+          <div class="head-actions">
+            <label class="btn small ghost file-btn">
+              Import
+              <input type="file" id="importRules" accept=".txt,text/plain" hidden />
+            </label>
+            <button class="btn small ghost" id="exportRules" type="button">Export</button>
+          </div>
+        </div>
+        <textarea
+          id="customRules"
+          spellcheck="false"
+          rows="10"
+          placeholder="||ads.example.com^&#10;@@||example.com/ads/allowed^&#10;example.net&#10;example.org##.sticky-ad"
+        ></textarea>
+        <div class="rule-actions">
+          <button class="btn primary" id="saveRules" type="button">Save custom rules</button>
+          <span class="dim small" id="ruleCounter">0 lines</span>
+        </div>
+        <div class="feedback hidden" id="rulesFeedback"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Whitelisted websites</h2>
+            <p class="dim small">No filtering at all on these domains, including subdomains.</p>
+          </div>
+        </div>
+        <form class="inline-form" id="allowForm">
+          <input
+            type="text"
+            id="allowInput"
+            placeholder="example.com"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Website to whitelist"
+          />
+          <button class="btn small" type="submit">Add website</button>
+        </form>
+        <ul class="chips" id="allowList"></ul>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Temporarily paused websites</h2>
+            <p class="dim small">Protection resumes automatically when the timer expires.</p>
+          </div>
+        </div>
+        <ul class="chips" id="pausedList"></ul>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Blocked elements</h2>
+            <p class="dim small">
+              Rules created with “Block this element” and cosmetic rules from your custom filters.
+            </p>
+          </div>
+        </div>
+        <ul class="rule-list" id="cosmeticRules"></ul>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Data &amp; privacy</h2>
+            <p class="dim small">
+              No account, no telemetry, no remote sync. Export a JSON copy if you want a backup.
+            </p>
+          </div>
+        </div>
+        <div class="data-actions">
+          <button class="btn small" id="exportSettings" type="button">Export settings</button>
+          <label class="btn small ghost file-btn">
+            Import settings
+            <input type="file" id="importSettings" accept="application/json,.json" hidden />
+          </label>
+          <button class="btn small ghost" id="clearStats" type="button">Clear statistics</button>
+          <button class="btn small danger" id="resetConfig" type="button">Reset configuration</button>
+        </div>
+        <ul class="privacy-list">
+          <li>Statistics and settings never leave this browser profile.</li>
+          <li>No browsing history is stored - only per-domain block counters you can clear at any time.</li>
+          <li>Remote filter lists are downloaded from the URLs shown above; no other network calls are made.</li>
+          <li>
+            No filter can stop every tracker or fingerprinting technique. Strict mode raises the bar,
+            it does not guarantee anonymity.
+          </li>
+        </ul>
+      </section>
+
+      <footer class="footnote">
+        FUTURE XY AdBlocker · Manifest V3 · version <span id="versionLabel">1.0.0</span>
+      </footer>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="../utils/constants.js"></script>
+    <script type="module" src="settings.js"></script>
+  </body>
+</html>

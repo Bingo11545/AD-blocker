@@ -1,0 +1,89 @@
+{
+  "manifest_version": 3,
+  "name": "FUTURE XY AdBlocker",
+  "short_name": "FUTURE XY",
+  "version": "1.4.0",
+  "description": "Lightweight ad, tracker and pop-up blocker with cosmetic filtering, custom rules and local-only statistics.",
+  "minimum_chrome_version": "111",
+  "icons": {
+    "16": "assets/icons/icon16.png",
+    "32": "assets/icons/icon32.png",
+    "48": "assets/icons/icon48.png",
+    "128": "assets/icons/icon128.png"
+  },
+  "action": {
+    "default_title": "FUTURE XY AdBlocker",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "assets/icons/icon16.png",
+      "32": "assets/icons/icon32.png",
+      "48": "assets/icons/icon48.png",
+      "128": "assets/icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "permissions": [
+    "storage",
+    "declarativeNetRequest",
+    "declarativeNetRequestFeedback",
+    "tabs",
+    "scripting",
+    "contextMenus",
+    "alarms",
+    "downloads",
+    "nativeMessaging",
+    "offscreen",
+    "clipboardWrite"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": [
+        "utils/constants.js",
+        "content/cosmetic-filter.js",
+        "content/content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": false
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content/popup-guard.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN",
+      "match_about_blank": false
+    },
+    {
+      "matches": [
+        "*://www.youtube.com/*",
+        "*://youtube.com/*",
+        "*://m.youtube.com/*"
+      ],
+      "js": ["utils/constants.js", "content/youtube-button.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      { "id": "ads", "enabled": true, "path": "filters/default-rules.json" },
+      { "id": "trackers", "enabled": true, "path": "filters/trackers.json" },
+      { "id": "thirdparty", "enabled": true, "path": "filters/third-party.json" },
+      { "id": "redirects", "enabled": true, "path": "filters/redirects.json" },
+      { "id": "privacy", "enabled": false, "path": "filters/privacy.json" }
+    ]
+  },
+  "options_page": "settings/settings.html",
+  "commands": {
+    "save-current-page": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "Save the current page to Link Saver"
+    }
+  }
+}

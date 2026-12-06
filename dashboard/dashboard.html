@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FUTURE XY AdBlocker · Dashboard</title>
+    <link rel="stylesheet" href="../assets/theme.css" />
+    <link rel="stylesheet" href="dashboard.css" />
+  </head>
+  <body class="page">
+    <header class="topbar">
+      <div class="brand">
+        <img class="logo" src="../assets/icons/icon48.png" alt="" width="34" height="34" />
+        <div class="brand-text">
+          <span class="brand-title">FUTURE <em>XY</em></span>
+          <span class="brand-sub">AdBlocker</span>
+        </div>
+      </div>
+      <nav class="nav">
+        <a href="dashboard.html" class="active" aria-current="page">Dashboard</a>
+        <a href="../settings/settings.html">Settings</a>
+      </nav>
+      <div class="topbar-status">
+        <span class="pill idle" id="globalStatus">Loading</span>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="hero card">
+        <div class="hero-copy">
+          <span class="eyebrow">Protection status</span>
+          <h2 id="heroTitle">Loading…</h2>
+          <p class="muted" id="heroSub">Reading locally stored statistics.</p>
+          <div class="hero-actions">
+            <a class="btn small ghost" href="../popup/popup.html">Popup</a>
+            <a class="btn small ghost" href="../settings/settings.html">Filter settings</a>
+            <button class="btn small" id="updateLists" type="button">Update filter lists</button>
+          </div>
+        </div>
+        <div class="hero-metrics">
+          <div>
+            <span class="eyebrow">Total blocked &amp; hidden</span>
+            <strong id="totalBlocked">0</strong>
+          </div>
+          <div>
+            <span class="eyebrow">Today</span>
+            <strong id="todayBlocked">0</strong>
+          </div>
+        </div>
+      </section>
+
+      <div class="notice hidden" id="notice" role="status"></div>
+
+      <section class="stat-grid">
+        <article class="stat-card">
+          <span class="eyebrow">Advertisements</span>
+          <strong id="statAds">0</strong>
+          <span class="stat-sub">network requests blocked</span>
+        </article>
+        <article class="stat-card">
+          <span class="eyebrow">Trackers</span>
+          <strong id="statTrackers">0</strong>
+          <span class="stat-sub">analytics &amp; tracking requests</span>
+        </article>
+        <article class="stat-card">
+          <span class="eyebrow">Pop-ups</span>
+          <strong id="statPopups">0</strong>
+          <span class="stat-sub">windows &amp; notification prompts</span>
+        </article>
+        <article class="stat-card">
+          <span class="eyebrow">Redirects</span>
+          <strong id="statRedirects">0</strong>
+          <span class="stat-sub">forced navigations stopped</span>
+        </article>
+        <article class="stat-card">
+          <span class="eyebrow">Elements hidden</span>
+          <strong id="statCosmetic">0</strong>
+          <span class="stat-sub">cosmetic filtering hits</span>
+        </article>
+        <article class="stat-card">
+          <span class="eyebrow">Sites tracked</span>
+          <strong id="statSites">0</strong>
+          <span class="stat-sub">stored in this browser</span>
+        </article>
+      </section>
+
+      <section class="card chart-card">
+        <div class="card-head">
+          <div>
+            <h3>Blocking activity</h3>
+            <p class="dim small">Last 14 days · ads, trackers, pop-ups, redirects and hidden elements</p>
+          </div>
+          <div class="range-labels">
+            <span><b id="weekTotal">0</b> last 7 days</span>
+            <span><b id="monthTotal">0</b> last 30 days</span>
+          </div>
+        </div>
+        <div class="chart-holder">
+          <canvas id="activityChart" height="220"></canvas>
+        </div>
+      </section>
+
+      <div class="columns">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3>Most blocked domains</h3>
+              <p class="dim small">Where the requests came from</p>
+            </div>
+          </div>
+          <table class="table" id="topDomains">
+            <thead>
+              <tr>
+                <th>Website</th>
+                <th class="num">Blocked</th>
+                <th class="num">Share</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td colspan="3" class="empty">No blocking activity recorded yet.</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3>Website activity</h3>
+              <p class="dim small">Locally recorded per-site counters</p>
+            </div>
+            <button class="btn small ghost" id="clearActivity" type="button">Clear history</button>
+          </div>
+          <div class="table-scroll">
+            <table class="table" id="siteActivity">
+              <thead>
+                <tr>
+                  <th>Website</th>
+                  <th class="num">Blocked</th>
+                  <th>Last activity</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td colspan="4" class="empty">No websites recorded yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h3>Protection details</h3>
+            <p class="dim small">Live state of the filtering engine</p>
+          </div>
+          <button class="btn small danger" id="clearAll" type="button">Reset statistics</button>
+        </div>
+        <ul class="details" id="protectionDetails"></ul>
+      </section>
+
+      <footer class="footnote">
+        <p>
+          All statistics are recorded locally in this browser profile. FUTURE XY AdBlocker does not
+          collect browsing history, does not use an account and sends no data to any server. Request
+          counters come from Chrome's own Declarative Net Request match reporting; when Chrome does not
+          expose it, those counters are reported as unavailable instead of being estimated.
+        </p>
+      </footer>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="../utils/constants.js"></script>
+    <script type="module" src="dashboard.js"></script>
+  </body>
+</html>

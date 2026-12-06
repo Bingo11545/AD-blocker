@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Video Downloader · FUTURE XY</title>
+    <link rel="stylesheet" href="../assets/theme.css" />
+    <link rel="stylesheet" href="video.css" />
+    <link rel="stylesheet" href="../assets/paste.css" />
+  </head>
+  <body class="page">
+    <header class="topbar">
+      <div class="brand">
+        <img src="../assets/icons/icon48.png" alt="" width="34" height="34" />
+        <div>
+          <span class="brand-name">FUTURE <span>XY</span></span>
+          <span class="brand-sub">Video Downloader</span>
+        </div>
+      </div>
+      <button class="btn ghost small" id="openBlocker" type="button">Ad Blocker</button>
+    </header>
+
+    <main class="page-wrap">
+      <section class="card hero">
+        <div class="hero-copy">
+          <span class="eyebrow">Media finder</span>
+          <h1>Download media the page exposes</h1>
+          <p class="muted">
+            FUTURE XY reads the page's video elements, download links and network entries to find
+            direct MP4, WebM, M4V and Ogg files. Streaming manifests (HLS/DASH), DRM video and
+            platform-protected players are reported honestly instead of being faked.
+          </p>
+        </div>
+        <div class="scan-box">
+          <label class="field">
+            <span class="eyebrow">Page to scan</span>
+            <select id="tabSelect" aria-label="Page to scan"></select>
+          </label>
+          <button class="btn primary" id="scanBtn" type="button">Scan page</button>
+        </div>
+      </section>
+
+      <section class="card paste-card">
+        <div class="hero-copy">
+          <span class="eyebrow">Paste a video link</span>
+          <h2>Download a direct media URL</h2>
+          <p class="muted paste-intro">
+            Copy a link that points straight at a video or audio file and FUTURE XY will check what
+            the server really returns before offering a download. Web pages, HLS/DASH manifests and
+            DRM video are reported as not downloadable.
+          </p>
+        </div>
+        <div class="engine-row">
+          <span class="engine-bar" id="engineBar">Checking the local engine…</span>
+          <div class="engine-actions">
+            <button class="btn small ghost" id="engineCheck" type="button">Check engine</button>
+            <button class="btn small ghost" id="engineDir" type="button">Choose folder</button>
+          </div>
+        </div>
+        <p class="engine-folder" id="engineFolder"></p>
+
+        <label class="field paste-field">
+          <span class="eyebrow">Video URL</span>
+          <input
+            id="pasteUrl"
+            type="url"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="https://example.com/video.mp4"
+          />
+        </label>
+        <div class="paste-actions">
+          <button class="btn small ghost" id="pasteBtn" type="button">Paste</button>
+          <button class="btn small primary" id="detectBtn" type="button">Detect</button>
+          <button class="btn small ghost" id="clearLinkBtn" type="button">Clear</button>
+        </div>
+        <div class="paste-notice hidden" id="pasteNotice" role="status" aria-live="polite"></div>
+        <div class="probe-grid hidden" id="pasteInfo"></div>
+        <label class="field hidden" id="qualityField">
+          <span class="eyebrow">Quality</span>
+          <select id="qualitySelect" aria-label="Available quality"></select>
+        </label>
+        <p class="paste-hint" id="qualityHint"></p>
+        <button class="btn primary" id="downloadBtn" type="button" disabled>Download video</button>
+        <div class="dl-status hidden" id="downloadStatus">
+          <div class="dl-bar"><span id="downloadBar"></span></div>
+          <div class="dl-row">
+            <span class="dl-pct" id="downloadPct">0%</span>
+            <button class="btn small danger hidden" id="cancelDownload" type="button">Cancel</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="status-line">
+        <span class="status" id="status" role="status" aria-live="polite">Choose a page and press scan.</span>
+        <span class="stamp" id="scannedAt"></span>
+      </div>
+
+      <div class="notice hidden" id="notice" role="note"></div>
+
+      <section class="media-grid" id="results" aria-live="polite"></section>
+
+      <section class="empty card hidden" id="empty">
+        <strong>No direct media files found</strong>
+        <p class="muted">
+          This page may stream through a player (HLS/DASH), protect its video with DRM, or keep the
+          media behind a signed session. FUTURE XY only offers files that are served as ordinary
+          downloadable URLs.
+        </p>
+      </section>
+
+      <section class="card jobs-card">
+        <div class="history-head">
+          <div>
+            <span class="eyebrow">Local engine</span>
+            <h2 class="feature-title">Background downloads</h2>
+          </div>
+        </div>
+        <p class="mini-note" id="jobsStatus" role="status" aria-live="polite">
+          Checking background downloads…
+        </p>
+        <ul class="job-list" id="jobsList"></ul>
+      </section>
+
+      <section class="card history-card">
+        <div class="history-head">
+          <div>
+            <span class="eyebrow">Local history</span>
+            <h2 class="feature-title">Recent downloads</h2>
+          </div>
+          <button class="btn ghost small" id="clearHistory" type="button">Clear history</button>
+        </div>
+        <p class="mini-note" id="historyStatus">No media downloads yet.</p>
+        <ul class="history-list" id="historyList"></ul>
+      </section>
+
+      <p class="footnote">
+        Download only media you own or are allowed to save. FUTURE XY does not bypass DRM,
+        authentication or a platform's terms. Direct files are saved by Chrome's download manager
+        and engine downloads by the local engine, both under “FUTURE XY Downloads”. Engine
+        downloads keep running in the background after you close this page.
+      </p>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="../utils/constants.js"></script>
+    <script type="module" src="video.js"></script>
+  </body>
+</html>

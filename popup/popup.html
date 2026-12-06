@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FUTURE XY AdBlocker</title>
+    <link rel="stylesheet" href="../assets/theme.css" />
+    <link rel="stylesheet" href="popup.css" />
+    <link rel="stylesheet" href="../assets/paste.css" />
+  </head>
+  <body class="popup">
+    <div class="shell">
+      <header class="brand-row">
+        <div class="brand">
+          <img class="logo" src="../assets/icons/icon48.png" alt="" width="38" height="38" />
+          <div class="brand-text">
+            <h1>FUTURE <span>XY</span></h1>
+            <span class="brand-sub">AdBlocker</span>
+          </div>
+        </div>
+        <button class="icon-btn" id="openSettings" type="button" aria-label="Open settings" title="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.1"></circle>
+            <path d="M19.4 15a1.6 1.6 0 0 0 .32 1.77l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.6 1.6 0 0 0 15 19.4a1.6 1.6 0 0 0-1 1.47V21a2 2 0 1 1-4 0v-.09A1.6 1.6 0 0 0 9 19.4a1.6 1.6 0 0 0-1.77.32l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.6 1.6 0 0 0 4.6 15a1.6 1.6 0 0 0-1.47-1H3a2 2 0 1 1 0-4h.09A1.6 1.6 0 0 0 4.6 9a1.6 1.6 0 0 0-.32-1.77l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.6 1.6 0 0 0 9 4.6h.09A1.6 1.6 0 0 0 10 3.13V3a2 2 0 1 1 4 0v.09A1.6 1.6 0 0 0 15 4.6a1.6 1.6 0 0 0 1.77-.32l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.6 1.6 0 0 0 19.4 9v.09a1.6 1.6 0 0 0 1.47 1H21a2 2 0 1 1 0 4h-.09a1.6 1.6 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </header>
+
+      <nav class="feature-nav" aria-label="FUTURE XY features">
+        <button class="nav-btn active" type="button" data-view="blocker" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z"></path><path d="m9 12 2 2 4-4"></path></svg>
+          <span>Ad Blocker</span>
+        </button>
+        <button class="nav-btn" type="button" data-view="video" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"></rect><path d="m16 10 5-3v10l-5-3z"></path></svg>
+          <span>Video</span>
+        </button>
+        <button class="nav-btn" type="button" data-view="recorder" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><circle cx="12" cy="12" r="3" class="fill"></circle></svg>
+          <span>Recorder</span>
+        </button>
+        <button class="nav-btn" type="button" data-view="links" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"></path><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"></path></svg>
+          <span>Links</span>
+        </button>
+      </nav>
+
+      <!-- ------------------------------------------------------------- blocker -->
+      <div class="view active" id="view-blocker">
+        <section class="master card" id="masterCard">
+          <div class="master-copy">
+            <h2 id="masterTitle">Protection on</h2>
+            <p class="muted" id="masterHint">Loading protection state…</p>
+          </div>
+          <button
+            class="switch lg"
+            id="masterToggle"
+            type="button"
+            role="switch"
+            aria-checked="true"
+            aria-label="Enable or disable protection"
+          >
+            <span></span>
+          </button>
+        </section>
+
+        <section class="site card">
+          <div class="site-top">
+            <div>
+              <span class="eyebrow">Current website</span>
+              <div class="domain" id="siteDomain">Checking…</div>
+            </div>
+            <span class="pill idle" id="sitePill">Checking</span>
+          </div>
+          <div class="site-actions">
+            <button class="btn small" id="siteToggle" type="button" disabled>Whitelist site</button>
+            <button class="btn small ghost" id="tempToggle" type="button" disabled>Pause 30 min</button>
+            <button class="btn small ghost" id="blockElement" type="button" disabled title="Hide an element on this page">
+              Block element
+            </button>
+          </div>
+          <p class="site-note" id="siteNote"></p>
+        </section>
+
+        <section class="stats card loading" id="statsSection" aria-busy="true">
+          <div class="stats-head">
+            <span class="eyebrow">Protection statistics</span>
+            <span class="stamp" id="lastUpdated">Loading…</span>
+          </div>
+
+          <div class="stat-hero">
+            <div class="hero-site">
+              <span class="tile-sub">This site · requests blocked</span>
+              <strong class="hero-value" id="siteBlocked">0</strong>
+            </div>
+            <div class="hero-total">
+              <span class="tile-sub">Total blocked</span>
+              <strong id="totalAll">0</strong>
+            </div>
+          </div>
+
+          <div class="tiles">
+            <div class="tile">
+              <span class="tile-sub">Ads blocked</span>
+              <strong id="totalAds">0</strong>
+            </div>
+            <div class="tile">
+              <span class="tile-sub">Trackers</span>
+              <strong id="totalTrackers">0</strong>
+            </div>
+            <div class="tile">
+              <span class="tile-sub">Pop-ups</span>
+              <strong id="totalPopups">0</strong>
+            </div>
+            <div class="tile">
+              <span class="tile-sub">Today</span>
+              <strong id="todayBlocked">0</strong>
+            </div>
+          </div>
+
+          <div class="stats-foot">
+            <span id="weekSummary" class="muted">This week: 0</span>
+            <span id="todaySummary" class="muted">No blocking activity yet today.</span>
+          </div>
+
+          <div class="stats-error hidden" id="statsError" role="alert"></div>
+        </section>
+
+        <div class="mode-row">
+          <span class="muted">Protection mode</span>
+          <span class="mode" id="modeLabel">Balanced</span>
+        </div>
+
+        <div class="status-note hidden" id="statusNote"></div>
+
+        <section class="actions">
+          <button class="btn" id="refreshFilters" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true" class="sync-icon">
+              <path d="M20 12a8 8 0 1 1-2.34-5.66"></path>
+              <path d="M20 4v5h-5"></path>
+            </svg>
+            <span>Update filters</span>
+          </button>
+          <button class="btn ghost" id="openDashboard" type="button">Dashboard</button>
+        </section>
+      </div>
+
+      <!-- --------------------------------------------------------------- video -->
+      <div class="view" id="view-video">
+        <div class="subtabs" role="tablist" aria-label="Video Downloader sections">
+          <button class="subtab active" type="button" role="tab" data-subtab="paste" aria-selected="true">
+            Paste URL
+          </button>
+          <button class="subtab" type="button" role="tab" data-subtab="downloads" aria-selected="false">
+            Downloads
+          </button>
+        </div>
+
+        <div class="subview active" id="video-panel-paste">
+        <section class="card feature-card">
+          <h2 class="feature-title">Scan page videos</h2>
+          <p class="muted small">
+            Scans only the tab you are on, and only when you ask: <code>&lt;video&gt;</code> and
+            <code>&lt;source&gt;</code> elements, direct MP4/WebM links, lazy-loaded players and
+            embedded frames. Streaming manifests and DRM video cannot be saved as a file.
+          </p>
+          <div class="scan-toolbar">
+            <button class="btn primary" id="videoScan" type="button">Scan Page Videos</button>
+            <button class="btn ghost small" id="videoScanAgain" type="button" disabled>
+              Scan again
+            </button>
+            <button class="btn ghost small" id="videoClear" type="button" disabled>Clear results</button>
+          </div>
+          <p class="mini-note" id="videoStatus" role="status" aria-live="polite">
+            Not scanned yet. Only the active tab is scanned, and only when you ask.
+          </p>
+          <p class="stamp" id="videoCount"></p>
+          <div class="scan-results" id="videoResults"></div>
+          <button class="btn ghost small" id="videoDownloadAll" type="button" disabled>
+            Download all eligible
+          </button>
+          <button class="btn ghost" id="openVideo" type="button">Open Video Downloader</button>
+        </section>
+
+        <section class="card paste-card" id="pasteCard">
+          <h2 class="feature-title">Paste video link</h2>
+          <p class="muted small paste-intro">
+            Direct MP4, WebM, M4V, Ogg or audio files can be saved. Web pages, HLS/DASH streams
+            and DRM video are reported honestly instead of being faked.
+          </p>
+          <label class="field paste-field">
+            <span class="eyebrow">Video URL</span>
+            <input
+              id="pasteUrl"
+              type="url"
+              inputmode="url"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="https://example.com/video.mp4"
+            />
+          </label>
+          <div class="paste-actions">
+            <button class="btn small ghost" id="pasteBtn" type="button">Paste</button>
+            <button class="btn small primary" id="detectBtn" type="button">Detect</button>
+            <button class="btn small ghost" id="clearLinkBtn" type="button">Clear</button>
+          </div>
+          <div class="engine-row">
+            <span class="engine-bar" id="engineBar">Checking the local engine…</span>
+          </div>
+          <div class="paste-notice hidden" id="pasteNotice" role="status" aria-live="polite"></div>
+          <div class="probe-grid hidden" id="pasteInfo"></div>
+          <label class="field hidden" id="qualityField">
+            <span class="eyebrow">Quality</span>
+            <select id="qualitySelect" aria-label="Available quality"></select>
+          </label>
+          <p class="paste-hint" id="qualityHint"></p>
+          <button class="btn primary" id="downloadBtn" type="button" disabled>Download video</button>
+          <div class="dl-status hidden" id="downloadStatus">
+            <div class="dl-bar"><span id="downloadBar"></span></div>
+            <div class="dl-row">
+              <span class="dl-pct" id="downloadPct">0%</span>
+              <button class="btn small danger hidden" id="cancelDownload" type="button">Cancel</button>
+            </div>
+          </div>
+        </section>
+
+        </div>
+
+        <div class="subview" id="video-panel-downloads">
+          <section class="card jobs-card">
+            <h2 class="feature-title">Background downloads</h2>
+            <p class="mini-note" id="jobsStatus" role="status" aria-live="polite">
+              Checking background downloads…
+            </p>
+            <ul class="job-list" id="jobsList"></ul>
+          </section>
+        </div>
+      </div>
+
+      <!-- ------------------------------------------------------------ recorder -->
+      <div class="view" id="view-recorder">
+        <div class="subtabs" role="tablist" aria-label="Screen Recorder sections">
+          <button class="subtab active" type="button" role="tab" data-subtab="recorder" aria-selected="true">
+            Recorder
+          </button>
+          <button class="subtab" type="button" role="tab" data-subtab="recordings" aria-selected="false">
+            Recordings
+          </button>
+        </div>
+
+        <div class="subview active" id="recorder-panel-recorder">
+          <section class="card rec-card">
+            <div class="rec-head">
+              <div class="rec-id">
+                <span class="rec-dot" id="recDot" aria-hidden="true"></span>
+                <span class="rec-state" id="recState">Idle</span>
+              </div>
+              <span class="rec-timer" id="recTimer">00:00</span>
+            </div>
+            <p class="muted small">
+              Records a tab, window or the whole screen to WebM locally. Chrome asks permission
+              every time, and nothing is uploaded.
+            </p>
+            <label class="field compact">
+              <span class="eyebrow">Recording source</span>
+              <select id="recMode" aria-label="Recording source">
+                <option value="browser">Browser tab</option>
+                <option value="window">Application window</option>
+                <option value="screen">Entire screen</option>
+              </select>
+            </label>
+            <div class="rec-toggles">
+              <div class="rec-toggle">
+                <div>
+                  <strong>Microphone</strong>
+                  <span class="muted small">Mix your voice into the recording</span>
+                </div>
+                <button
+                  class="switch sm"
+                  id="recMic"
+                  type="button"
+                  role="switch"
+                  aria-checked="false"
+                  aria-label="Record microphone"
+                >
+                  <span></span>
+                </button>
+              </div>
+              <div class="rec-toggle">
+                <div>
+                  <strong>System audio</strong>
+                  <span class="muted small">Include tab or desktop sound</span>
+                </div>
+                <button
+                  class="switch sm"
+                  id="recAudio"
+                  type="button"
+                  role="switch"
+                  aria-checked="true"
+                  aria-label="Capture system audio"
+                >
+                  <span></span>
+                </button>
+              </div>
+            </div>
+            <div class="rec-controls">
+              <button class="btn primary" id="recStart" type="button">Record</button>
+              <button class="btn" id="recPause" type="button" disabled>Pause</button>
+              <button class="btn ghost" id="recResume" type="button" disabled>Resume</button>
+              <button class="btn danger" id="recStop" type="button" disabled>Stop</button>
+            </div>
+            <p class="rec-note" id="recStatus" role="status" aria-live="polite">
+              Ready. Chrome will ask which surface to share.
+            </p>
+            <div class="rec-saved hidden" id="recSaved">
+              <span class="eyebrow">Saved recording</span>
+              <span class="mono rec-file" id="recFile"></span>
+              <div class="rec-actions">
+                <button class="btn small" id="recOpenFile" type="button">Open file</button>
+                <button class="btn small ghost" id="recShowFolder" type="button">Show folder</button>
+              </div>
+            </div>
+            <button class="btn ghost small" id="openRecorder" type="button">
+              Open full Screen Recorder
+            </button>
+          </section>
+        </div>
+
+        <div class="subview" id="recorder-panel-recordings">
+          <section class="card feature-card">
+            <div class="mini-head">
+              <h2 class="feature-title">Saved recordings</h2>
+              <span class="stamp" id="recCount">0 saved</span>
+            </div>
+            <ul class="job-list" id="recList"></ul>
+            <p class="mini-note" id="recListNote" role="status" aria-live="polite">
+              Reading saved recordings…
+            </p>
+          </section>
+        </div>
+      </div>
+
+      <!-- --------------------------------------------------------------- links -->
+      <div class="view" id="view-links">
+        <section class="card feature-card">
+          <h2 class="feature-title">Link Saver</h2>
+          <p class="muted small">Saves the page title, favicon, description and your notes locally.</p>
+          <button class="btn" id="savePageBtn" type="button">Save this page</button>
+          <label class="field paste-field">
+            <span class="eyebrow">Notes (optional)</span>
+            <input
+              id="linkNotes"
+              type="text"
+              maxlength="2000"
+              autocomplete="off"
+              placeholder="Why you saved this page"
+            />
+          </label>
+          <p class="mini-note" id="linkStatus" role="status" aria-live="polite"></p>
+          <div class="mini-head">
+            <span class="eyebrow">Recently saved</span>
+            <span class="stamp" id="linkCount">0 saved</span>
+          </div>
+          <ul class="mini-list" id="linkRecent"></ul>
+          <button class="btn ghost" id="openLinks" type="button">Open Link Saver</button>
+        </section>
+      </div>
+    </div>
+
+    <div class="popup-modal hidden" id="popupModal" role="dialog" aria-modal="true" aria-labelledby="popupModalTitle">
+      <div class="popup-modal-panel card">
+        <div class="popup-modal-head">
+          <h2 id="popupModalTitle">Dialog</h2>
+          <button class="icon-btn" id="popupModalClose" type="button" aria-label="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg>
+          </button>
+        </div>
+        <div class="popup-modal-body" id="popupModalBody"></div>
+        <div class="popup-modal-foot" id="popupModalFoot"></div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <!-- Constants are loaded as a classic script so the page never depends on a
+         module side effect being evaluated first. -->
+    <script src="../utils/constants.js"></script>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

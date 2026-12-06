@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Link Saver · FUTURE XY</title>
+    <link rel="stylesheet" href="../assets/theme.css" />
+    <link rel="stylesheet" href="links.css" />
+  </head>
+  <body class="page">
+    <header class="topbar">
+      <div class="brand">
+        <img src="../assets/icons/icon48.png" alt="" width="34" height="34" />
+        <div>
+          <span class="brand-name">FUTURE <span>XY</span></span>
+          <span class="brand-sub">Link Saver</span>
+        </div>
+      </div>
+      <div class="top-actions">
+        <label class="btn small ghost file-btn">
+          Import
+          <input id="importInput" type="file" accept=".json,.html,.htm,application/json,text/html" />
+        </label>
+        <button class="btn small ghost" id="exportJson" type="button">Export JSON</button>
+        <button class="btn small ghost" id="exportBookmarks" type="button">Export bookmarks</button>
+        <button class="btn small" id="openBlocker" type="button">Ad Blocker</button>
+      </div>
+    </header>
+
+    <main class="page-wrap">
+      <section class="stats-row">
+        <div class="card stat">
+          <span class="eyebrow">Total saved</span>
+          <strong id="statTotal">0</strong>
+          <span class="muted small">links in your library</span>
+        </div>
+        <div class="card stat">
+          <span class="eyebrow">Favorites</span>
+          <strong id="statFavorites">0</strong>
+          <span class="muted small">starred links</span>
+        </div>
+        <div class="card stat">
+          <span class="eyebrow">Saved this week</span>
+          <strong id="statRecent">0</strong>
+          <span class="muted small">last 7 days</span>
+        </div>
+        <div class="card stat">
+          <span class="eyebrow">Visited</span>
+          <strong id="statVisited">0</strong>
+          <span class="muted small">opened from here</span>
+        </div>
+      </section>
+
+      <section class="card add-card">
+        <div class="add-head">
+          <div>
+            <span class="eyebrow">Save a link</span>
+            <p class="muted small">
+              Paste any http(s) address. Pages saved from the popup, context menu or
+              <span class="mono">Alt+Shift+S</span> capture their title, favicon and description
+              automatically.
+            </p>
+          </div>
+          <button class="btn small ghost" id="saveCurrentTab" type="button">Save current tab</button>
+        </div>
+
+        <form id="addForm" novalidate>
+          <div class="add-grid">
+            <label class="field grow">
+              <span class="eyebrow">URL</span>
+              <input id="addUrl" type="text" inputmode="url" placeholder="https://example.com/article" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span class="eyebrow">Category</span>
+              <select id="addCategory"></select>
+            </label>
+            <label class="field">
+              <span class="eyebrow">Tags</span>
+              <input id="addTags" type="text" placeholder="design, tools" autocomplete="off" />
+            </label>
+          </div>
+          <div class="add-grid">
+            <label class="field grow">
+              <span class="eyebrow">Title (optional)</span>
+              <input id="addTitle" type="text" placeholder="Uses the URL when left empty" autocomplete="off" />
+            </label>
+            <label class="field grow">
+              <span class="eyebrow">Notes (optional)</span>
+              <input id="addNotes" type="text" placeholder="Why you saved it" autocomplete="off" />
+            </label>
+            <button class="btn primary add-btn" id="addBtn" type="submit">Save link</button>
+          </div>
+        </form>
+        <p class="add-status" id="addStatus" role="status" aria-live="polite"></p>
+        <div class="duplicate hidden" id="duplicateBox">
+          <p id="duplicateText"></p>
+          <div class="duplicate-actions">
+            <button class="btn small primary" id="duplicateUpdate" type="button">Update existing entry</button>
+            <button class="btn small ghost" id="duplicateCancel" type="button">Keep it as it is</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card toolbar">
+        <label class="search-field">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="m20 20-3.2-3.2"></path>
+          </svg>
+          <input id="searchInput" type="search" placeholder="Search title, URL, domain, category, tags or notes" />
+        </label>
+        <label class="field sort-field">
+          <span class="eyebrow">Sort</span>
+          <select id="sortSelect">
+            <option value="saved-desc">Recently saved</option>
+            <option value="saved-asc">Oldest saved</option>
+            <option value="alpha">Alphabetical</option>
+            <option value="visited">Recently visited</option>
+          </select>
+        </label>
+        <button class="btn small ghost" id="manageCats" type="button">Manage categories</button>
+      </section>
+
+      <div class="chips" id="categoryChips" role="group" aria-label="Category filter"></div>
+
+      <div class="list-head">
+        <span id="resultCount" class="muted small">Loading…</span>
+        <span id="storageNote" class="stamp"></span>
+      </div>
+
+      <section id="linkList" class="link-list" aria-live="polite"></section>
+
+      <section id="emptyState" class="card empty hidden">
+        <strong id="emptyTitle">No links yet</strong>
+        <p class="muted" id="emptyText">
+          Save this page from the extension popup, right-click a link, or paste a URL above. All
+          links stay in your browser.
+        </p>
+      </section>
+    </main>
+
+    <div class="modal hidden" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-panel card">
+        <div class="modal-head">
+          <h2 id="modalTitle">Dialog</h2>
+          <button class="icon-btn" id="modalClose" type="button" aria-label="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg>
+          </button>
+        </div>
+        <div class="modal-body" id="modalBody"></div>
+        <div class="modal-foot" id="modalFoot"></div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="../utils/constants.js"></script>
+    <script type="module" src="links.js"></script>
+  </body>
+</html>

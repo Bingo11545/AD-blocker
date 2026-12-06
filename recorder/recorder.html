@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Screen Recorder · FUTURE XY</title>
+    <link rel="stylesheet" href="../assets/theme.css" />
+    <link rel="stylesheet" href="../assets/paste.css" />
+    <link rel="stylesheet" href="recorder.css" />
+  </head>
+  <body class="page">
+    <header class="topbar">
+      <div class="brand">
+        <img src="../assets/icons/icon48.png" alt="" width="34" height="34" />
+        <div>
+          <span class="brand-name">FUTURE <span>XY</span></span>
+          <span class="brand-sub">Screen Recorder</span>
+        </div>
+      </div>
+      <button class="btn ghost small" id="openBlocker" type="button">Ad Blocker</button>
+    </header>
+
+    <main class="page-wrap">
+      <section class="card hero">
+        <div>
+          <span class="eyebrow">Local capture</span>
+          <h1>Record a tab, a window or the whole screen</h1>
+          <p class="muted">
+            Recording uses Chrome's own screen capture prompt and the MediaRecorder API. The
+            recording is written to your computer as a WebM file — nothing is uploaded, and
+            recording never starts without your click and the browser's permission dialog.
+          </p>
+        </div>
+        <div class="mode-pills" aria-hidden="true">
+          <span class="pill">Screen</span>
+          <span class="pill">Window</span>
+          <span class="pill">Tab</span>
+        </div>
+      </section>
+
+      <div class="recorder-grid">
+        <section class="card stage">
+          <div class="stage-head">
+            <span class="rec-dot" id="recDot" aria-hidden="true"></span>
+            <span class="timer" id="recTimer">00:00</span>
+            <span class="stage-state" id="recState">Idle</span>
+          </div>
+
+          <div class="stage-body">
+            <span class="eyebrow">Recording status</span>
+            <p class="stage-status" id="recStatus" role="status" aria-live="polite">
+              Ready. Chrome will ask which surface to share.
+            </p>
+            <div class="result hidden" id="recSaved">
+              <span class="eyebrow">Saved recording</span>
+              <h2 class="mono" id="recFile"></h2>
+              <div class="result-actions">
+                <button class="btn primary" id="recOpenFile" type="button">Open file</button>
+                <button class="btn ghost" id="recShowFolder" type="button">Show folder</button>
+              </div>
+            </div>
+            <p class="footnote">
+              The recording lives in the extension's background recorder, so closing this page
+              or the popup does not stop it. Reopen FUTURE XY to control the same session.
+            </p>
+          </div>
+        </section>
+
+        <section class="card setup">
+          <h2 class="setup-title">Recording options</h2>
+
+          <label class="field">
+            <span class="eyebrow">Capture type</span>
+            <select id="recMode">
+              <option value="browser">Browser tab</option>
+              <option value="window">Application window</option>
+              <option value="screen">Entire screen</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span class="eyebrow">Quality</span>
+            <select id="recQuality">
+              <option value="1080">1080p · 1920 px</option>
+              <option value="720" selected>720p · 1280 px</option>
+              <option value="480">480p · 854 px</option>
+              <option value="native">Native resolution</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span class="eyebrow">Frame rate</span>
+            <select id="recFps">
+              <option value="30" selected>30 fps</option>
+              <option value="60">60 fps</option>
+            </select>
+          </label>
+
+          <div class="toggle-row">
+            <div>
+              <strong>Microphone</strong>
+              <span class="muted small">Mix your voice into the recording.</span>
+            </div>
+            <button
+              class="switch sm"
+              id="recMic"
+              type="button"
+              role="switch"
+              aria-checked="false"
+              aria-label="Record microphone"
+            >
+              <span></span>
+            </button>
+          </div>
+
+          <div class="toggle-row">
+            <div>
+              <strong>System audio</strong>
+              <span class="muted small">Include tab or desktop sound in the recording.</span>
+            </div>
+            <button
+              class="switch sm"
+              id="recAudio"
+              type="button"
+              role="switch"
+              aria-checked="true"
+              aria-label="Capture system audio"
+            >
+              <span></span>
+            </button>
+          </div>
+
+          <div class="controls">
+            <button class="btn primary" id="recStart" type="button">Record</button>
+            <button class="btn" id="recPause" type="button" disabled>Pause</button>
+            <button class="btn ghost" id="recResume" type="button" disabled>Resume</button>
+            <button class="btn danger" id="recStop" type="button" disabled>Stop</button>
+          </div>
+        </section>
+      </div>
+
+      <section class="card jobs-card">
+        <div class="job-head">
+          <h2 class="feature-title">Saved recordings</h2>
+          <span class="job-meta" id="recCount">0 saved</span>
+        </div>
+        <ul class="job-list" id="recList"></ul>
+        <p class="job-meta" id="recListNote" role="status" aria-live="polite">
+          Reading saved recordings…
+        </p>
+      </section>
+
+      <p class="footnote">
+        WebM (VP9/VP8 video with Opus audio) is the only container Chrome can record natively.
+        FUTURE XY does not pretend to produce MP4: converting would require a bundled encoder,
+        which is not included.
+      </p>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="../utils/constants.js"></script>
+    <script type="module" src="recorder.js"></script>
+  </body>
+</html>
