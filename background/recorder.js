@@ -114,7 +114,7 @@ async function offscreenAlive() {
 
 let creating = null;
 
-async function ensureOffscreen() {
+export async function ensureOffscreen() {
   if (await offscreenAlive()) return true;
   if (!chrome.offscreen) {
     throw new Error(

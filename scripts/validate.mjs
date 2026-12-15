@@ -183,7 +183,8 @@ const pages = [
   'video/video.html',
   'recorder/recorder.html',
   'recorder/offscreen.html',
-  'links/links.html'
+  'links/links.html',
+  'player/player.html'
 ];
 for (const page of pages) {
   const path = join(root, page);
@@ -278,6 +279,17 @@ const requiredFiles = [
   'recorder/offscreen.js',
   'background/recorder.js',
   'utils/recorder-client.js',
+  'background/screenshot-manager.js',
+  'content/screenshot-page.js',
+  'screenshot/stitcher.js',
+  'background/player.js',
+  'player/engine.js',
+  'player/media-model.js',
+  'player/player.html',
+  'player/player.js',
+  'player/player.css',
+  'utils/player-client.js',
+  'content/media-monitor.js',
   'links/links.html',
   'links/links.js',
   'content/content.js',
@@ -301,7 +313,49 @@ for (const [file, needle] of [
   ['background/service-worker.js', 'MSG.DOWNLOAD_STATUS'],
   ['utils/media-client.js', 'createPasteDownloader'],
   ['popup/popup.js', 'createPasteDownloader'],
-  ['video/video.js', 'createPasteDownloader']
+  ['video/video.js', 'createPasteDownloader'],
+  // The screenshot tool must keep one worker engine and one page helper behind the
+  // popup buttons, and the offscreen stitcher must stay wired into the recorder page.
+  ['background/service-worker.js', 'MSG.SCREENSHOT_START'],
+  ['background/service-worker.js', 'MSG.SCREENSHOT_CANCEL'],
+  ['background/screenshot-manager.js', 'captureVisibleTab'],
+  ['background/screenshot-manager.js', 'ensureOffscreen'],
+  ['popup/popup.js', 'MSG.SCREENSHOT_START'],
+  ['recorder/offscreen.html', 'screenshot/stitcher.js'],
+  // The media player must keep one offscreen engine, one worker bridge and one
+  // shared client behind the popup, the player page and the mini window.
+  ['background/service-worker.js', 'MSG.PLAYER_CMD'],
+  ['background/service-worker.js', 'registerPlayerSurface'],
+  ['background/player.js', 'ensureOffscreen'],
+  ['player/engine.js', 'MSG.PLAYER_CMD'],
+  ['recorder/offscreen.html', 'player/engine.js'],
+  ['popup/popup.js', 'initPopupPlayer'],
+  ['player/popup-player.js', 'createPlayerController'],
+  ['player/popup-player.js', 'createVideoPlayer'],
+  ['player/player.js', 'createPlayerController'],
+  // The popup video surface and the YouTube Referer fix must stay wired in.
+  ['utils/video-client.js', 'youtubeEmbedUrl'],
+  ['utils/video-client.js', 'youtubeErrorText'],
+  ['background/player.js', 'ensureYouTubeEmbedRule'],
+  ['background/player.js', 'youtubeEmbedRuleStatus'],
+  // Downloads live in the player, through the worker's chrome.downloads bridge.
+  ['player/popup-player.js', 'createDownloadCenter'],
+  ['player/popup-player.js', 'exportLocalFile'],
+  ['utils/media-download.js', 'createDownloadCenter'],
+  ['utils/media-download.js', 'startDownload'],
+  ['background/service-worker.js', 'MSG.DOWNLOAD_OPEN'],
+  ['background/download-manager.js', 'openDownloadedFile'],
+  // Playback positions are stored locally and restored through the engine.
+  ['utils/player-client.js', 'savePosition'],
+  ['utils/video-client.js', 'savePosition'],
+  ['player/engine.js', 'startAt'],
+  // PIN has two real modes and runs in a window that survives a tab change.
+  ['player/popup-player.js', 'pinWindowUrl'],
+  ['player/popup-player.js', 'sendPinCommand'],
+  ['player/player.js', 'applyPinMode'],
+  ['player/player.js', 'requestPictureInPicture'],
+  ['player/pin-window.js', 'pinWindowUrl'],
+  ['content/media-monitor.js', 'MSG.PLAYER_MEDIA_ACTIVITY']
 ]) {
   if (!existsSync(join(root, file))) continue;
   if (!readFileSync(join(root, file), 'utf8').includes(needle)) {

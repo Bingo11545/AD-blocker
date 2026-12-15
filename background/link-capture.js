@@ -279,6 +279,13 @@ export async function listLinks({ limit = 5, url = '' } = {}) {
   return {
     total: store.links.length,
     favorites: store.links.filter((link) => link.favorite).length,
+    // Every surface needs the real category ids; a missing list made the floating
+    // circle save with an id it had never read.
+    categories: store.categories.map((category) => ({
+      id: category.id,
+      name: category.name,
+      builtin: category.builtin === true
+    })),
     existing: wanted ? store.links.find((link) => link.url === wanted) || null : null,
     recent: store.links
       .slice()

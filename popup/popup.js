@@ -23,6 +23,7 @@ import {
   formatBytes
 } from '../utils/media-client.js';
 import { createRecordingControls, createRecordingsList } from '../utils/recorder-client.js';
+import { initPopupPlayer } from '../player/popup-player.js';
 
 const FXY = globalThis.FXY;
 if (!FXY) {
@@ -114,10 +115,58 @@ const ui = {
   popupModalBody: document.getElementById('popupModalBody'),
   popupModalFoot: document.getElementById('popupModalFoot'),
   popupModalClose: document.getElementById('popupModalClose'),
+  shotFull: document.getElementById('shotFull'),
+  shotVisible: document.getElementById('shotVisible'),
+  shotArea: document.getElementById('shotArea'),
+  shotElement: document.getElementById('shotElement'),
+  shotFormat: document.getElementById('shotFormat'),
+  shotQuality: document.getElementById('shotQuality'),
+  shotQualityValue: document.getElementById('shotQualityValue'),
+  shotProgressWrap: document.getElementById('shotProgressWrap'),
+  shotBarTrack: document.getElementById('shotBarTrack'),
+  shotBar: document.getElementById('shotBar'),
+  shotPct: document.getElementById('shotPct'),
+  shotStep: document.getElementById('shotStep'),
+  shotStatus: document.getElementById('shotStatus'),
+  shotCancel: document.getElementById('shotCancel'),
+  shotPreviewWrap: document.getElementById('shotPreviewWrap'),
+  shotPreview: document.getElementById('shotPreview'),
+  shotMeta: document.getElementById('shotMeta'),
+  shotDownload: document.getElementById('shotDownload'),
+  shotCopy: document.getElementById('shotCopy'),
+  shotHint: document.getElementById('shotHint'),
+  popArt: document.getElementById('popArt'),
+  popTitle: document.getElementById('popTitle'),
+  popSub: document.getElementById('popSub'),
+  popPill: document.getElementById('popPill'),
+  popElapsed: document.getElementById('popElapsed'),
+  popSeek: document.getElementById('popSeek'),
+  popDuration: document.getElementById('popDuration'),
+  popPlay: document.getElementById('popPlay'),
+  popPrev: document.getElementById('popPrev'),
+  popNext: document.getElementById('popNext'),
+  popMute: document.getElementById('popMute'),
+  popShuffle: document.getElementById('popShuffle'),
+  popRepeat: document.getElementById('popRepeat'),
+  popRate: document.getElementById('popRate'),
+  popVolume: document.getElementById('popVolume'),
+  popVolumeValue: document.getElementById('popVolumeValue'),
+  popStatus: document.getElementById('popStatus'),
+  popQueue: document.getElementById('popQueue'),
+  popQueueCount: document.getElementById('popQueueCount'),
+  popSourceUrl: document.getElementById('popSourceUrl'),
+  popAddUrl: document.getElementById('popAddUrl'),
+  popChooseFile: document.getElementById('popChooseFile'),
+  popFile: document.getElementById('popFile'),
+  popAddNote: document.getElementById('popAddNote'),
+  popVideoUrl: document.getElementById('popVideoUrl'),
+  popVideoOpen: document.getElementById('popVideoOpen'),
+  popVideoPlain: document.getElementById('popVideoPlain'),
+  popVideoNote: document.getElementById('popVideoNote'),
   toast: document.getElementById('toast')
 };
 
-const VIEWS = ['blocker', 'video', 'recorder', 'links'];
+const VIEWS = ['blocker', 'video', 'recorder', 'links', 'screenshot', 'player'];
 const navButtons = Array.from(document.querySelectorAll('.nav-btn'));
 
 /**
@@ -128,20 +177,32 @@ const FEATURE_BY_VIEW = {
   blocker: 'adblocker',
   video: 'video-downloader',
   recorder: 'screen-recorder',
-  links: 'link-saver'
+  links: 'link-saver',
+  screenshot: 'screenshot',
+  player: 'media-player'
 };
 const VIEW_BY_FEATURE = Object.fromEntries(
   Object.entries(FEATURE_BY_VIEW).map(([view, feature]) => [feature, view])
 );
 
-const DEFAULT_SECTIONS = { video: 'paste', recorder: 'recorder' };
+const DEFAULT_SECTIONS = { video: 'paste', recorder: 'recorder', player: 'music' };
 const SUBVIEWS = {
   video: { panels: { paste: 'video-panel-paste', downloads: 'video-panel-downloads' } },
-  recorder: { panels: { recorder: 'recorder-panel-recorder', recordings: 'recorder-panel-recordings' } }
+  recorder: { panels: { recorder: 'recorder-panel-recorder', recordings: 'recorder-panel-recordings' } },
+  player: {
+    panels: {
+      music: 'player-panel-music',
+      video: 'player-panel-video',
+      settings: 'player-panel-settings',
+      downloads: 'player-panel-downloads'
+    }
+  }
 };
 
 /** Last selected sub-section per feature; restored independently of the feature. */
 let sections = { ...DEFAULT_SECTIONS };
+
+let popupMedia = null;
 
 const state = {
   host: '',
@@ -259,6 +320,7 @@ function applySection(view, section, { persist = true } = {}) {
     button.setAttribute('aria-selected', active ? 'true' : 'false');
   }
 
+  if (view === 'player' && popupMedia) popupMedia.onSection(wanted);
   if (view === 'video' && wanted === 'downloads') jobsPanel.refresh();
   if (view === 'recorder') {
     recorderControls.refresh();
@@ -285,6 +347,8 @@ function setView(view, options = {}) {
 
   // The scan results panel keeps its own results; switching views never re-scans.
   if (view === 'links' && !state.loadedViews.has('links')) loadLinks();
+  if (view === 'screenshot') loadShotState();
+  if (popupMedia) popupMedia.handleViewChange(view);
   if (view === 'blocker') loadState();
   if (view === 'recorder') {
     recorderControls.refresh();
@@ -1120,6 +1184,311 @@ if (state.hasExtension) {
     }, 400);
   });
 }
+
+// ---------------------------------------------------------------- screenshot ----
+
+const SHOT = FXY.SCREENSHOT || {
+  MODES: ['full', 'visible', 'area', 'element'],
+  FORMATS: ['png', 'jpg', 'pdf']
+};
+const SHOT_BUSY = ['preparing', 'selecting', 'capturing', 'stitching', 'saving'];
+
+const shot = {
+  state: null,
+  poll: null,
+  starting: false
+};
+
+function shotBusy(status) {
+  return SHOT_BUSY.includes(status);
+}
+
+function setShotControls(status) {
+  const busy = shotBusy(status) || shot.starting;
+  for (const button of [ui.shotFull, ui.shotVisible, ui.shotArea, ui.shotElement]) {
+    if (button) button.disabled = busy;
+  }
+  if (ui.shotFormat) ui.shotFormat.disabled = busy;
+  if (ui.shotQuality) ui.shotQuality.disabled = busy;
+  if (ui.shotCancel) ui.shotCancel.classList.toggle('hidden', !shotBusy(status));
+}
+
+function formatShotFormat(format) {
+  if (format === 'jpg') return 'JPG';
+  if (format === 'pdf') return 'PDF';
+  return 'PNG';
+}
+
+function renderShotState(next) {
+  const value = next && typeof next === 'object' ? next : null;
+  shot.state = value;
+  if (!value) {
+    ui.shotStatus.textContent = 'Ready. Choose a capture mode.';
+    ui.shotStatus.classList.remove('error');
+    ui.shotProgressWrap.classList.add('hidden');
+    ui.shotPreviewWrap.classList.add('hidden');
+    setShotControls('idle');
+    return;
+  }
+
+  const busy = shotBusy(value.status);
+  const percent = Math.max(0, Math.min(100, Number(value.percent) || 0));
+  if (busy) {
+    ui.shotProgressWrap.classList.remove('hidden');
+    ui.shotBar.style.width = `${percent}%`;
+    ui.shotPct.textContent = `${percent}%`;
+    ui.shotBarTrack.setAttribute('aria-valuenow', String(percent));
+    ui.shotStep.textContent = value.message || '';
+    ui.shotStatus.textContent = value.message || 'Working…';
+    ui.shotStatus.classList.remove('error');
+  } else {
+    ui.shotProgressWrap.classList.add('hidden');
+  }
+
+  if (value.status === 'error') {
+    ui.shotStatus.textContent = value.error || 'The screenshot failed.';
+    ui.shotStatus.classList.add('error');
+  } else if (value.status === 'cancelled') {
+    ui.shotStatus.textContent = value.message || 'Capture cancelled. The page was restored.';
+    ui.shotStatus.classList.remove('error');
+  } else if (value.status === 'done') {
+    ui.shotStatus.textContent = value.message || 'Screenshot saved.';
+    ui.shotStatus.classList.remove('error');
+  }
+
+  const result = !busy && value.result ? value.result : null;
+  if (result && result.preview) {
+    ui.shotPreview.src = result.preview;
+    ui.shotPreviewWrap.classList.remove('hidden');
+    const parts = [
+      `${formatNumber(result.width)} × ${formatNumber(result.height)} px`,
+      formatShotFormat(result.format),
+      formatBytes(result.size),
+      `${result.shots || 1} section${result.shots === 1 ? '' : 's'}`
+    ];
+    const lines = [parts.join(' · '), result.filename || ''];
+    if (result.scaled) {
+      lines.push('Scaled down to fit the maximum image size. Very long pages lose detail.');
+    }
+    if (result.notice) lines.push(result.notice);
+    if (result.completed === false) lines.push('Chrome is still writing the file.');
+    ui.shotMeta.textContent = lines.filter(Boolean).join('\n');
+  } else {
+    ui.shotPreviewWrap.classList.add('hidden');
+    ui.shotPreview.removeAttribute('src');
+    ui.shotMeta.textContent = '';
+  }
+
+  setShotControls(value.status);
+}
+
+async function loadShotState() {
+  if (!state.hasExtension) {
+    renderShotState(null);
+    ui.shotStatus.textContent = 'Open this popup from the installed extension.';
+    ui.shotStatus.classList.add('error');
+    return;
+  }
+  const response = await sendRequest(MSG.SCREENSHOT_STATUS, {}, { timeout: 12_000 });
+  if (!response.success) {
+    ui.shotStatus.textContent = response.error || 'The screenshot state could not be read.';
+    ui.shotStatus.classList.add('error');
+    return;
+  }
+  renderShotState(response.state || response.data || null);
+}
+
+function stopShotPolling() {
+  if (shot.poll) {
+    clearInterval(shot.poll);
+    shot.poll = null;
+  }
+}
+
+function startShotPolling() {
+  stopShotPolling();
+  shot.poll = setInterval(async () => {
+    const response = await sendRequest(MSG.SCREENSHOT_STATUS, {}, { timeout: 8_000 });
+    if (!response.success) return;
+    const value = response.state || response.data || null;
+    renderShotState(value);
+    if (!value || !shotBusy(value.status)) stopShotPolling();
+  }, 500);
+}
+
+async function startShot(mode) {
+  if (!SHOT.MODES.includes(mode) || shot.starting) return;
+  if (!state.hasExtension) {
+    toast('Open this popup from the installed extension.', 'error');
+    return;
+  }
+  const tab = await activeTab();
+  const tabId = tab && typeof tab.id === 'number' ? tab.id : null;
+  if (typeof tabId !== 'number') {
+    toast('Open a website tab first.', 'error');
+    return;
+  }
+
+  shot.starting = true;
+  setShotControls('preparing');
+  ui.shotStatus.classList.remove('error');
+  ui.shotStatus.textContent =
+    mode === 'area' || mode === 'element'
+      ? 'Waiting for your selection on the page…'
+      : 'Starting the capture…';
+  ui.shotProgressWrap.classList.remove('hidden');
+  ui.shotBar.style.width = '1%';
+  ui.shotPct.textContent = '1%';
+
+  const response = await sendRequest(
+    MSG.SCREENSHOT_START,
+    {
+      tabId,
+      mode,
+      format: ui.shotFormat.value,
+      quality: Number(ui.shotQuality.value) || 92
+    },
+    { timeout: 45_000 }
+  );
+
+  shot.starting = false;
+  if (!response.success) {
+    ui.shotProgressWrap.classList.add('hidden');
+    ui.shotStatus.textContent = response.error || 'The screenshot could not start.';
+    ui.shotStatus.classList.add('error');
+    setShotControls('idle');
+    toast(response.error || 'The screenshot could not start.', 'error');
+    return;
+  }
+
+  toast('Screenshot started', 'ok');
+  startShotPolling();
+  loadShotState();
+}
+
+async function cancelShot() {
+  if (!state.hasExtension) return;
+  ui.shotCancel.disabled = true;
+  const response = await sendRequest(MSG.SCREENSHOT_CANCEL, {}, { timeout: 20_000 });
+  ui.shotCancel.disabled = false;
+  if (!response.success) {
+    toast(response.error || 'The capture could not be cancelled.', 'error');
+    return;
+  }
+  ui.shotStatus.textContent = 'Cancelling and restoring the page…';
+  startShotPolling();
+}
+
+async function downloadShotAgain() {
+  if (!state.hasExtension) return;
+  if (!shot.state || !shot.state.result) {
+    toast('There is no finished screenshot to download.', 'error');
+    return;
+  }
+  ui.shotDownload.disabled = true;
+  const response = await sendRequest(MSG.SCREENSHOT_DOWNLOAD, {}, { timeout: 45_000 });
+  ui.shotDownload.disabled = false;
+  if (!response.success) {
+    toast(response.error || 'The download could not start.', 'error');
+    return;
+  }
+  toast(`Downloading ${response.filename || 'the screenshot'}`, 'ok');
+}
+
+function imageToBlob(src) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => {
+      // Clipboard images are capped so a very long page cannot exhaust popup memory.
+      const maxSide = 8192;
+      const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext('2d');
+      if (!context) {
+        reject(new Error('Chrome could not prepare the image for the clipboard.'));
+        return;
+      }
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error('Chrome could not prepare the image for the clipboard.'));
+      }, 'image/png');
+    };
+    image.onerror = () => reject(new Error('The screenshot image could not be read.'));
+    image.src = src;
+  });
+}
+
+async function copyShot() {
+  const result = shot.state && shot.state.result;
+  if (!result || !result.preview) {
+    toast('There is no finished screenshot to copy.', 'error');
+    return;
+  }
+  if (!navigator.clipboard || typeof globalThis.ClipboardItem !== 'function') {
+    toast('This Chrome build cannot copy images to the clipboard.', 'error');
+    return;
+  }
+  ui.shotCopy.disabled = true;
+  try {
+    // The blob URL holds the full-resolution image while the offscreen document lives.
+    let source = result.preview;
+    if (result.url && result.mime !== 'application/pdf') {
+      try {
+        const blob = await (await fetch(result.url)).blob();
+        source = URL.createObjectURL(blob);
+      } catch (error) {
+        source = result.preview;
+      }
+    }
+    const png = await imageToBlob(source);
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    toast(
+      source === result.preview ? 'Preview copied to the clipboard' : 'Screenshot copied to the clipboard',
+      'ok'
+    );
+  } catch (error) {
+    toast(error.message || 'The screenshot could not be copied.', 'error');
+  } finally {
+    ui.shotCopy.disabled = false;
+  }
+}
+
+for (const button of [ui.shotFull, ui.shotVisible, ui.shotArea, ui.shotElement]) {
+  if (!button) continue;
+  button.addEventListener('click', () => startShot(button.dataset.shotMode));
+}
+if (ui.shotQuality) {
+  ui.shotQuality.addEventListener('input', () => {
+    ui.shotQualityValue.textContent = `${ui.shotQuality.value}%`;
+  });
+}
+if (ui.shotFormat) {
+  ui.shotFormat.addEventListener('change', () => {
+    const lossless = ui.shotFormat.value === 'png';
+    ui.shotHint.textContent = lossless
+      ? 'PNG is lossless, so the quality slider is ignored. Select area and Capture element need one click on the page.'
+      : 'Quality applies to JPG and PDF. Select area and Capture element need one click on the page.';
+  });
+}
+if (ui.shotCancel) ui.shotCancel.addEventListener('click', () => cancelShot());
+if (ui.shotDownload) ui.shotDownload.addEventListener('click', () => downloadShotAgain());
+if (ui.shotCopy) ui.shotCopy.addEventListener('click', () => copyShot());
+
+// -------------------------------------------------------------------- player ----
+
+/**
+ * The media player lives here, inside the popup. Music keeps playing through the
+ * offscreen engine when the popup closes; video plays on the popup's own surface.
+ * `player/popup-player.js` owns the controls, the three sizes and the preferences.
+ */
+popupMedia = initPopupPlayer({
+  toast,
+  applySection,
+  currentView: () => state.view
+});
 
 (async () => {
   // Restore the last feature and sub-section before the first paint settles.

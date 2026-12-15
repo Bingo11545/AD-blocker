@@ -26,6 +26,8 @@ import {
   mediaDownloadStatus,
   cancelMediaDownload,
   downloadHistory,
+  openDownloadedFile,
+  showDownloadedFile,
   clearDownloadHistory,
   recordEngineDownload
 } from './download-manager.js';
@@ -53,6 +55,23 @@ import {
   recorderShowFolder
 } from './recorder.js';
 import { updateLink } from './../utils/link-store.js';
+import {
+  startScreenshot,
+  screenshotStatus,
+  cancelScreenshot,
+  downloadLastScreenshot,
+  screenshotTabClosed
+} from './screenshot-manager.js';
+import {
+  playerStatus,
+  playerCommand,
+  playerSaveSettings,
+  playerMediaActivity,
+  receivePlayerState,
+  registerPlayerSurface,
+  playerLifecycle,
+  playerClearHistory
+} from './player.js';
 import * as stats from './statistics.js';
 import { sanitizeText, validateCosmeticRequest, clampInteger } from './../utils/validator.js';
 
@@ -786,6 +805,17 @@ function requireContent(sender) {
   if (!isContentSender(sender)) throw new Error('Unauthorized request.');
 }
 
+/**
+ * The floating control center lives in a content script, so the tools it shares with
+ * the popup (screenshots, recorder, downloads, player, probe) must accept a content
+ * sender. Only this extension's own content scripts pass, and every action still uses
+ * the sender's own tab.
+ */
+function requirePageOrContent(sender) {
+  if (isExtensionPageSender(sender) || isContentSender(sender)) return;
+  throw new Error('Unauthorized request.');
+}
+
 const ROUTES = {
   [MSG.GET_STATE]: {
     require: requirePage,
@@ -826,60 +856,68 @@ const ROUTES = {
   },
   // Downloader routes answer with {success, data} / {success, error} inside the
   // normal envelope, so a UI can render a readable reason for every outcome.
-  [MSG.MEDIA_PING]: { require: requirePage, handler: () => ({ success: true, data: { pong: Date.now() } }) },
+  [MSG.MEDIA_PING]: { require: requirePageOrContent, handler: () => ({ success: true, data: { pong: Date.now() } }) },
   [MSG.MEDIA_PROBE]: {
-    require: requirePage,
+    require: requirePageOrContent,
     handler: (message) => probeMediaUrl(message.payload?.url)
   },
   [MSG.DOWNLOAD_START]: {
-    require: requirePage,
+    require: requirePageOrContent,
     handler: (message) => startMediaDownload(message.payload || {})
   },
   [MSG.DOWNLOAD_STATUS]: {
-    require: requirePage,
+    require: requirePageOrContent,
     handler: (message) => mediaDownloadStatus(message.payload?.id)
   },
   [MSG.DOWNLOAD_CANCEL]: {
-    require: requirePage,
+    require: requirePageOrContent,
     handler: (message) => cancelMediaDownload(message.payload?.id)
   },
-  [MSG.DOWNLOAD_HISTORY]: { require: requirePage, handler: () => downloadHistory() },
+  [MSG.DOWNLOAD_HISTORY]: { require: requirePageOrContent, handler: () => downloadHistory() },
   [MSG.ENGINE_RECORD]: {
-    require: requirePage,
+    require: requirePageOrContent,
     handler: (message) => recordEngineDownload(message.payload || {})
   },
-  [MSG.DOWNLOAD_CLEAR]: { require: requirePage, handler: () => clearDownloadHistory() },
+  [MSG.DOWNLOAD_CLEAR]: { require: requirePageOrContent, handler: () => clearDownloadHistory() },
+  [MSG.DOWNLOAD_OPEN]: {
+    require: requirePageOrContent,
+    handler: (message) => openDownloadedFile(message.payload?.id)
+  },
+  [MSG.DOWNLOAD_SHOW]: {
+    require: requirePageOrContent,
+    handler: (message) => showDownloadedFile(message.payload?.id)
+  },
   // Optional local engine. Every answer is {success, data, error} so the UI can show
   // "engine missing" differently from "engine failed".
-  [MSG.ENGINE_STATUS]: { require: requirePage, timeout: 30_000, handler: () => enginePing() },
+  [MSG.ENGINE_STATUS]: { require: requirePageOrContent, timeout: 30_000, handler: () => enginePing() },
   [MSG.ENGINE_PROBE]: {
-    require: requirePage,
+    require: requirePageOrContent,
     timeout: 150_000,
     handler: (message) => engineProbe(message.payload?.url)
   },
   [MSG.ENGINE_DOWNLOAD]: {
-    require: requirePage,
+    require: requirePageOrContent,
     timeout: 30_000,
     handler: (message) => engineStartDownload(message.payload || {})
   },
-  [MSG.ENGINE_JOB]: { require: requirePage, handler: (message) => engineJob(message.payload?.jobId) },
-  [MSG.ENGINE_JOBS]: { require: requirePage, timeout: 30_000, handler: (message) => engineJobs(message.payload?.limit) },
+  [MSG.ENGINE_JOB]: { require: requirePageOrContent, handler: (message) => engineJob(message.payload?.jobId) },
+  [MSG.ENGINE_JOBS]: { require: requirePageOrContent, timeout: 30_000, handler: (message) => engineJobs(message.payload?.limit) },
   [MSG.ENGINE_CANCEL]: {
-    require: requirePage,
+    require: requirePageOrContent,
     timeout: 30_000,
     handler: (message) => engineCancel(message.payload?.jobId)
   },
   [MSG.ENGINE_RETRY]: {
-    require: requirePage,
+    require: requirePageOrContent,
     timeout: 30_000,
     handler: (message) => engineRetry(message.payload?.jobId)
   },
   [MSG.ENGINE_OPEN_FILE]: {
-    require: requirePage,
+    require: requirePageOrContent,
     handler: (message) => engineOpenFile(message.payload?.path)
   },
   [MSG.ENGINE_OPEN_FOLDER]: {
-    require: requirePage,
+    require: requirePageOrContent,
     handler: (message) => engineOpenFolder(message.payload?.path)
   },
   [MSG.ENGINE_CHOOSE_DIR]: {
@@ -889,15 +927,15 @@ const ROUTES = {
   },
   // Screen Recorder. The capture lives in an offscreen document; these routes are
   // the only way a page can command it, and every one answers with real state.
-  [MSG.RECORDER_STATUS]: { require: requirePage, handler: () => recorderStatus() },
+  [MSG.RECORDER_STATUS]: { require: requirePageOrContent, handler: () => recorderStatus() },
   [MSG.RECORDER_START]: {
-    require: requirePage,
+    require: requirePageOrContent,
     timeout: 60_000,
     handler: (message) => recorderStart(message.payload || {})
   },
-  [MSG.RECORDER_PAUSE]: { require: requirePage, handler: () => recorderPause() },
-  [MSG.RECORDER_RESUME]: { require: requirePage, handler: () => recorderResume() },
-  [MSG.RECORDER_STOP]: { require: requirePage, handler: () => recorderStop() },
+  [MSG.RECORDER_PAUSE]: { require: requirePageOrContent, handler: () => recorderPause() },
+  [MSG.RECORDER_RESUME]: { require: requirePageOrContent, handler: () => recorderResume() },
+  [MSG.RECORDER_STOP]: { require: requirePageOrContent, handler: () => recorderStop() },
   [MSG.RECORDER_LIST]: {
     require: requirePage,
     handler: (message) => recorderList(message.payload?.limit)
@@ -910,21 +948,76 @@ const ROUTES = {
     require: requirePage,
     handler: (message) => recorderShowFolder(message.payload?.downloadId)
   },
-  [MSG.SAVE_PAGE]: {
+  // Screenshot tool. The capture runs behind the response, so closing the popup never
+  // stops it; the popup reads progress from stored state.
+  [MSG.SCREENSHOT_STATUS]: { require: requirePageOrContent, handler: () => screenshotStatus() },
+  [MSG.SCREENSHOT_START]: {
+    require: requirePageOrContent,
+    timeout: 45_000,
+    handler: (message, sender) =>
+      startScreenshot({ ...(message.payload || {}), tabId: message.payload?.tabId || sender?.tab?.id })
+  },
+  [MSG.SCREENSHOT_CANCEL]: {
+    require: requirePageOrContent,
+    timeout: 20_000,
+    handler: () => cancelScreenshot()
+  },
+  [MSG.SCREENSHOT_DOWNLOAD]: {
+    require: requirePageOrContent,
+    timeout: 45_000,
+    handler: () => downloadLastScreenshot()
+  },
+  // Media player. Audio is owned by the offscreen engine; these routes validate
+  // every command and answer with the engine's real state, never an assumption.
+  [MSG.PLAYER_STATUS]: { require: requirePageOrContent, handler: () => playerStatus() },
+  [MSG.PLAYER_CMD]: {
+    require: requirePageOrContent,
+    timeout: 30_000,
+    handler: (message) => playerCommand(message.payload || {})
+  },
+  [MSG.PLAYER_SETTINGS]: {
+    require: requirePageOrContent,
+    handler: (message) =>
+      message.payload && message.payload.patch
+        ? playerSaveSettings(message.payload.patch)
+        : playerStatus().then((result) => ({
+            success: true,
+            settings: result.settings,
+            state: result.state
+          }))
+  },
+  [MSG.PLAYER_STATE]: {
     require: requirePage,
-    handler: (message) => saveTabPage(message.payload || {})
+    handler: (message, sender) => receivePlayerState(message.payload || {}, sender)
+  },
+  [MSG.PLAYER_MEDIA_ACTIVITY]: {
+    require: requireContent,
+    handler: (message, sender) => playerMediaActivity(message.payload || {}, sender)
+  },
+  [MSG.PLAYER_HISTORY_CLEAR]: { require: requirePage, handler: () => playerClearHistory() },
+  [MSG.SAVE_PAGE]: {
+    require: requirePageOrContent,
+    handler: (message, sender) =>
+      saveTabPage({ ...(message.payload || {}), tabId: message.payload?.tabId || sender?.tab?.id })
   },
   [MSG.UPDATE_LINK]: {
     require: requirePage,
     handler: (message) => updateLink(message.payload?.id, message.payload?.patch || {})
   },
   [MSG.LINKS_LIST]: {
-    require: requirePage,
+    require: requirePageOrContent,
     handler: (message) => listLinks(message.payload || {})
   },
   [MSG.SAVE_LINK]: {
-    require: requirePage,
-    handler: async (message) => saveLink(await activeTabForScan(message.payload), message.payload || {})
+    require: requirePageOrContent,
+    handler: async (message, sender) =>
+      saveLink(
+        await activeTabForScan({
+          ...(message.payload || {}),
+          tabId: message.payload?.tabId || sender?.tab?.id
+        }),
+        message.payload || {}
+      )
   },
   [MSG.CLEAR_STATS]: { require: requirePage, handler: (message) => clearStats(message.payload || {}) },
   [MSG.CLEAR_DOMAIN]: {
@@ -1023,7 +1116,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 // ------------------------------------------------------------------ events ----
 
+// Registered synchronously so a port from any player surface is always accepted.
+registerPlayerSurface();
+
 chrome.runtime.onInstalled.addListener(() => {
+  playerLifecycle({ startup: true }).catch((error) => {
+    console.warn('[FUTURE XY] player startup preference failed', error);
+  });
   readyPromise = initialize({ force: true }).catch((error) => {
     console.error('[FUTURE XY] install initialization failed', error);
     readyPromise = null;
@@ -1031,6 +1130,9 @@ chrome.runtime.onInstalled.addListener(() => {
 });
 
 chrome.runtime.onStartup.addListener(() => {
+  playerLifecycle({ startup: true }).catch((error) => {
+    console.warn('[FUTURE XY] player startup preference failed', error);
+  });
   readyPromise = initialize().catch((error) => {
     console.error('[FUTURE XY] startup initialization failed', error);
     readyPromise = null;
@@ -1062,6 +1164,8 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   stats.forgetTab(tabId).catch(() => {});
   stats.flush().catch(() => {});
+  // A capture or element pick in that tab cannot continue.
+  screenshotTabClosed(tabId);
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {

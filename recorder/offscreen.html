@@ -11,5 +11,10 @@
     -->
     <script src="../utils/constants.js"></script>
     <script type="module" src="offscreen.js"></script>
+    <!-- Screenshot stitching and media playback share this one document: Chrome
+         allows only a single offscreen document per extension. Recording state and
+         the player's audio element are independent. -->
+    <script type="module" src="../screenshot/stitcher.js"></script>
+    <script type="module" src="../player/engine.js"></script>
   </body>
 </html>

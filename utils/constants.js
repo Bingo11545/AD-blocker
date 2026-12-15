@@ -38,6 +38,8 @@
     DOWNLOAD_CANCEL: 'fxy:download-cancel',
     DOWNLOAD_HISTORY: 'fxy:download-history',
     DOWNLOAD_CLEAR: 'fxy:download-clear',
+    DOWNLOAD_OPEN: 'fxy:download-open',
+    DOWNLOAD_SHOW: 'fxy:download-show',
     ENGINE_STATUS: 'fxy:engine-status',
     ENGINE_PROBE: 'fxy:engine-probe',
     ENGINE_DOWNLOAD: 'fxy:engine-download',
@@ -59,6 +61,18 @@
     RECORDER_LIST: 'fxy:recorder-list',
     RECORDER_OPEN_FILE: 'fxy:recorder-open-file',
     RECORDER_SHOW_FOLDER: 'fxy:recorder-show-folder',
+    SCREENSHOT_STATUS: 'fxy:screenshot-status',
+    SCREENSHOT_START: 'fxy:screenshot-start',
+    SCREENSHOT_CANCEL: 'fxy:screenshot-cancel',
+    SCREENSHOT_DOWNLOAD: 'fxy:screenshot-download',
+    SCREENSHOT_STITCH: 'fxy:screenshot-stitch',
+    SCREENSHOT_RELEASE: 'fxy:screenshot-release',
+    PLAYER_STATUS: 'fxy:player-status',
+    PLAYER_CMD: 'fxy:player-cmd',
+    PLAYER_SETTINGS: 'fxy:player-settings',
+    PLAYER_STATE: 'fxy:player-state',
+    PLAYER_MEDIA_ACTIVITY: 'fxy:player-media-activity',
+    PLAYER_HISTORY_CLEAR: 'fxy:player-history-clear',
     SAVE_PAGE: 'fxy:save-page',
     SAVE_LINK: 'fxy:save-link',
     UPDATE_LINK: 'fxy:update-link',
@@ -297,6 +311,47 @@
     DEFAULT_OPTIONS: { mode: 'browser', quality: '720', fps: 30, mic: false, systemAudio: true }
   };
 
+  /**
+   * Screenshot engine. The capture runs in the service worker (one tab at a time),
+   * stitched in the shared offscreen document and saved with chrome.downloads.
+   */
+  const SCREENSHOT = {
+    STATE_KEY: 'screenshotState',
+    DOWNLOAD_DIR: 'FUTURE XY Downloads/Screenshots',
+    MODES: ['full', 'visible', 'area', 'element'],
+    FORMATS: ['png', 'jpg', 'pdf'],
+    // One viewport per step; 60 steps covers roughly 50 000 CSS pixels at 1080p.
+    MAX_STEPS: 60,
+    MAX_DIM: 16384,
+    MAX_AREA: 60_000_000,
+    CAPTURE_GAP: 600
+  };
+
+  /**
+   * Media player. Audio playback runs in the shared offscreen document, the
+   * service worker coordinates it, and every player surface (popup, player page,
+   * mini player) reads the same stored state.
+   */
+  const PLAYER = {
+    SETTINGS_KEY: 'playerSettings',
+    STATE_KEY: 'playerState',
+    HISTORY_KEY: 'playerHistory',
+    DB_NAME: 'fxy-media',
+    DB_STORE: 'files',
+    MAX_HISTORY: 30,
+    MAX_QUEUE: 200,
+    RATES: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
+    REPEAT: ['off', 'one', 'all'],
+    BACKGROUND_MODES: ['always', 'active', 'conflict', 'never'],
+    MINIMIZE: ['continue', 'pause', 'stop'],
+    STARTUP: ['remember', 'empty', 'playlist'],
+    VISIBILITY: ['normal', 'alwaysOnTop'],
+    AUDIO_CONFLICT: ['keep', 'pause'],
+    KINDS: ['audio', 'video', 'youtube'],
+    // PIN has exactly two real modes: a floating video, or audio with no video image.
+    PIN_MODES: ['video', 'audio']
+  };
+
   /** Navigation memory: the last feature and sub-section the user opened. */
   const NAV = {
     FEATURE_KEY: 'lastOpenedFeature',
@@ -321,6 +376,8 @@
     DEFAULT_SETTINGS,
     PROTECTION_MODES,
     RECORDER,
+    SCREENSHOT,
+    PLAYER,
     NAV,
     LIMITS,
     categoryForRuleId

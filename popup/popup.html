@@ -43,6 +43,14 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"></path><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"></path></svg>
           <span>Links</span>
         </button>
+        <button class="nav-btn" type="button" data-view="screenshot" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"></path><circle cx="12" cy="13" r="3.2"></circle></svg>
+          <span>Screenshot</span>
+        </button>
+        <button class="nav-btn" type="button" data-view="player" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="18" r="2.4"></circle><circle cx="18" cy="16" r="2.4"></circle><path d="M10.4 18V7l9.6-2v9"></path></svg>
+          <span>Player</span>
+        </button>
       </nav>
 
       <!-- ------------------------------------------------------------- blocker -->
@@ -364,6 +372,412 @@
           <ul class="mini-list" id="linkRecent"></ul>
           <button class="btn ghost" id="openLinks" type="button">Open Link Saver</button>
         </section>
+      </div>
+
+      <!-- ---------------------------------------------------------- screenshot -->
+      <div class="view" id="view-screenshot">
+        <section class="card shot-card">
+          <h2 class="feature-title">Screenshot</h2>
+          <p class="muted small">
+            Captures this tab and saves the image to your Downloads folder. Nothing is uploaded.
+          </p>
+
+          <div class="shot-modes" role="group" aria-label="Capture mode">
+            <button class="btn shot-mode" id="shotFull" type="button" data-shot-mode="full">
+              Full page
+            </button>
+            <button class="btn shot-mode" id="shotVisible" type="button" data-shot-mode="visible">
+              Visible area
+            </button>
+            <button class="btn shot-mode" id="shotArea" type="button" data-shot-mode="area">
+              Select area
+            </button>
+            <button class="btn shot-mode" id="shotElement" type="button" data-shot-mode="element">
+              Capture element
+            </button>
+          </div>
+
+          <div class="shot-options">
+            <label class="field compact">
+              <span class="eyebrow">Format</span>
+              <select id="shotFormat" aria-label="Image format">
+                <option value="png">PNG</option>
+                <option value="jpg">JPG</option>
+                <option value="pdf">PDF</option>
+              </select>
+            </label>
+            <label class="field compact">
+              <span class="eyebrow">Quality <span class="mono" id="shotQualityValue">92%</span></span>
+              <input id="shotQuality" type="range" min="50" max="100" step="1" value="92" aria-label="Image quality" />
+            </label>
+          </div>
+
+          <div class="shot-progress hidden" id="shotProgressWrap">
+            <div class="shot-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="shotBarTrack">
+              <span id="shotBar"></span>
+            </div>
+            <div class="shot-progress-head">
+              <span class="mono" id="shotPct">0%</span>
+              <span class="stamp" id="shotStep"></span>
+            </div>
+          </div>
+
+          <p class="mini-note" id="shotStatus" role="status" aria-live="polite">
+            Ready. Choose a capture mode.
+          </p>
+
+          <button class="btn danger small hidden" id="shotCancel" type="button">Cancel capture</button>
+
+          <div class="shot-preview hidden" id="shotPreviewWrap">
+            <img id="shotPreview" alt="Screenshot preview" />
+            <div class="shot-meta" id="shotMeta"></div>
+            <div class="shot-actions">
+              <button class="btn primary small" id="shotDownload" type="button">Download</button>
+              <button class="btn ghost small" id="shotCopy" type="button">Copy to clipboard</button>
+            </div>
+          </div>
+
+          <p class="mini-note" id="shotHint">
+            Select area and Capture element need one click on the page. The popup closes; open it again
+            to see the result.
+          </p>
+        </section>
+      </div>
+
+      <!-- ---------------------------------------------------------------- player -->
+      <div class="view" id="view-player">
+        <div class="size-bar">
+          <span class="eyebrow">Size</span>
+          <div class="size-buttons" role="group" aria-label="Player size">
+            <button class="size-btn" type="button" data-size="mini" aria-pressed="false">Mini</button>
+            <button class="size-btn" type="button" data-size="medium" aria-pressed="true">Medium</button>
+            <button class="size-btn" type="button" data-size="full" aria-pressed="false">Full</button>
+          </div>
+          <span class="stamp" id="popSizeStamp">Medium</span>
+        </div>
+
+        <div class="subtabs" role="tablist" aria-label="Media Player sections">
+          <button class="subtab active" type="button" role="tab" data-subtab="music" aria-selected="true">
+            Music
+          </button>
+          <button class="subtab" type="button" role="tab" data-subtab="video" aria-selected="false">
+            Video
+          </button>
+          <button class="subtab" type="button" role="tab" data-subtab="settings" aria-selected="false">
+            Settings
+          </button>
+          <button class="subtab" type="button" role="tab" data-subtab="downloads" aria-selected="false">
+            Downloads
+          </button>
+        </div>
+
+        <div class="subview active" id="player-panel-music">
+          <section class="card pop-player">
+            <div class="pop-player-head">
+              <div class="pop-art-wrap">
+                <img class="pop-art" id="popArt" alt="" />
+                <span class="pop-art-fallback" aria-hidden="true">♪</span>
+              </div>
+              <div class="pop-copy">
+                <span class="pop-title" id="popTitle">Nothing playing</span>
+                <span class="pop-sub" id="popSub">Add a track to start</span>
+              </div>
+              <span class="pill idle" id="popPill">Idle</span>
+            </div>
+
+            <div class="pop-seek-row">
+              <span class="mono" id="popElapsed">0:00</span>
+              <input id="popSeek" class="pop-seek" type="range" min="0" max="1" value="0" step="1" disabled aria-label="Seek" />
+              <span class="mono" id="popDuration">--:--</span>
+            </div>
+
+            <div class="pop-transport">
+              <button class="icon-btn" id="popPrev" type="button" aria-label="Previous" title="Previous">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14L8 12z"></path><path d="M5 5v14"></path></svg>
+              </button>
+              <button class="icon-btn pop-play" id="popPlay" type="button" aria-label="Play" title="Play">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"></path></svg>
+              </button>
+              <button class="icon-btn" id="popNext" type="button" aria-label="Next" title="Next">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"></path><path d="M19 5v14"></path></svg>
+              </button>
+              <button class="icon-btn" id="popMute" type="button" aria-label="Mute" title="Mute">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h3l5-4v14l-5-4H4z"></path><path d="M16 9a4 4 0 0 1 0 6"></path></svg>
+              </button>
+              <button class="icon-btn" id="popShuffle" type="button" aria-label="Shuffle" title="Shuffle">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l10 10h3"></path><path d="M4 17h3l10-10h3"></path><path d="m17 4 3 3-3 3"></path><path d="m17 14 3 3-3 3"></path></svg>
+              </button>
+              <button class="icon-btn" id="popRepeat" type="button" aria-label="Repeat" title="Repeat">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3l3 3-3 3"></path><path d="M20 6H8a4 4 0 0 0-4 4v1"></path><path d="M7 21l-3-3 3-3"></path><path d="M4 18h12a4 4 0 0 0 4-4v-1"></path></svg>
+              </button>
+              <select id="popRate" class="pop-rate" aria-label="Playback speed">
+                <option value="0.5">0.5×</option>
+                <option value="0.75">0.75×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.25">1.25×</option>
+                <option value="1.5">1.5×</option>
+                <option value="1.75">1.75×</option>
+                <option value="2">2×</option>
+              </select>
+              <button class="icon-btn" id="popDownload" type="button" aria-label="Download this track" title="Download this track">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10"></path><path d="m8 10 4 4 4-4"></path><path d="M5 20h14"></path></svg>
+              </button>
+            </div>
+
+            <div class="pop-volume-row">
+              <span class="eyebrow">Volume</span>
+              <input id="popVolume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume" />
+              <span class="mono" id="popVolumeValue">100%</span>
+            </div>
+
+            <div class="resume-row hidden" id="popResumeRow">
+              <span class="eyebrow" id="popResumeLabel">Resume at 0:00</span>
+              <span class="spacer"></span>
+              <button class="btn small ghost" id="popResume" type="button">Resume</button>
+              <button class="btn small ghost" id="popRestart" type="button">Start over</button>
+            </div>
+
+            <p class="mini-note dl-inline" id="popDownloadNote" role="status" aria-live="polite"></p>
+            <p class="mini-note" id="popStatus" role="status" aria-live="polite">Ready</p>
+
+          </section>
+
+          <section class="card feature-card">
+            <h2 class="feature-title">Add music</h2>
+            <label class="field">
+              <span class="eyebrow">Direct audio link</span>
+              <input id="popSourceUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/song.mp3" />
+            </label>
+            <div class="row-actions">
+              <button class="btn small primary" id="popAddUrl" type="button">Add and play</button>
+              <button class="btn small ghost" id="popChooseFile" type="button">Local file</button>
+              <input id="popFile" type="file" accept="audio/*,.mp3,.m4a,.aac,.opus,.ogg,.wav,.flac" multiple hidden />
+            </div>
+            <p class="mini-note" id="popAddNote" role="status" aria-live="polite">
+              MP3, OGG, WAV and FLAC links or files. Playback continues while you browse.
+            </p>
+          </section>
+
+          <section class="card feature-card">
+            <div class="mini-head">
+              <h2 class="feature-title">Playlist</h2>
+              <span class="stamp" id="popQueueCount">0 tracks</span>
+            </div>
+            <ul class="pop-queue" id="popQueue"></ul>
+          </section>
+        </div>
+
+        <div class="subview" id="player-panel-video">
+          <section class="card pop-video-card">
+            <div class="pop-video-stage" id="popVideoStage">
+              <video id="popVideoEl" playsinline controls></video>
+              <iframe
+                id="popVideoFrame"
+                class="hidden"
+                title="Video player"
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                referrerpolicy="strict-origin-when-cross-origin"
+              ></iframe>
+              <div class="pop-video-empty" id="popVideoEmpty">
+                <strong>No video loaded</strong>
+                <span>Paste a direct MP4/WebM link or a YouTube address.</span>
+              </div>
+            </div>
+
+            <div class="pop-seek-row">
+              <span class="mono" id="popVideoElapsed">0:00</span>
+              <input id="popVideoSeek" class="pop-seek" type="range" min="0" max="1" value="0" step="1" aria-label="Video position" />
+              <span class="mono" id="popVideoDuration">--:--</span>
+            </div>
+
+            <div class="pop-video-controls">
+              <button class="icon-btn pop-play" id="popVideoPlay" type="button" aria-label="Play video" title="Play">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"></path></svg>
+              </button>
+              <button class="icon-btn" id="popVideoMute" type="button" aria-label="Mute video" title="Mute">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h3l5-4v14l-5-4H4z"></path><path d="M16 9a4 4 0 0 1 0 6"></path></svg>
+              </button>
+              <select id="popVideoRate" class="pop-rate" aria-label="Video speed">
+                <option value="0.5">0.5×</option>
+                <option value="0.75">0.75×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.25">1.25×</option>
+                <option value="1.5">1.5×</option>
+              </select>
+              <span class="spacer"></span>
+              <button class="btn small ghost" id="popVideoPip" type="button" title="Picture-in-Picture">PiP</button>
+              <button class="btn small ghost" id="popVideoFull" type="button" title="Fullscreen">Fullscreen</button>
+              <button class="btn small ghost" id="popVideoDownload" type="button" title="Download this video file">Download</button>
+              <button class="btn small ghost" id="popVideoRestart" type="button" title="Start the video again">Start over</button>
+              <button class="btn small ghost" id="popVideoClose" type="button">Close</button>
+            </div>
+
+            <div class="pop-volume-row">
+              <span class="eyebrow">Volume</span>
+              <input id="popVideoVolume" type="range" min="0" max="100" step="1" value="100" aria-label="Video volume" />
+            </div>
+
+            <div class="pin-row" id="popPinRow">
+              <button class="btn small ghost" id="popPinVideo" type="button">PIN Video</button>
+              <button class="btn small ghost" id="popPinAudio" type="button">PIN Audio Only</button>
+              <button class="btn small ghost hidden" id="popPinUnpin" type="button">Unpin</button>
+              <button class="btn small ghost hidden" id="popPinReturn" type="button">Return to player</button>
+              <span class="stamp" id="popPinBadge">PIN off</span>
+            </div>
+            <p class="mini-note" id="popPinStatus" role="status" aria-live="polite">
+              PIN keeps the video above other windows with Chrome Picture-in-Picture.
+            </p>
+
+            <div id="popVideoDlPanel" class="hidden"></div>
+
+            <p class="mini-note" id="popVideoStatus" role="status" aria-live="polite">
+              Load a video to start.
+            </p>
+            <p class="mini-note dl-inline" id="popVideoDownloadNote" role="status" aria-live="polite"></p>
+            <p class="mini-note" id="popYouTubeFix" role="status" aria-live="polite"></p>
+          </section>
+
+          <section class="card feature-card">
+            <h2 class="feature-title">Video source</h2>
+            <label class="field">
+              <span class="eyebrow">Video link</span>
+              <input id="popVideoUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://youtube.com/watch?v=... or https://example.com/clip.mp4" />
+            </label>
+            <div class="row-actions">
+              <button class="btn small primary" id="popVideoOpen" type="button">Play video</button>
+              <button class="btn small ghost" id="popVideoChooseFile" type="button">Local video</button>
+              <input id="popVideoFile" type="file" accept="video/*,.mp4,.webm,.m4v,.mov,.ogv" hidden />
+            </div>
+            <p class="mini-note" id="popVideoNote">
+              YouTube plays in YouTube’s official embed. Private, paid and region-locked videos still refuse to play.
+            </p>
+          </section>
+
+          <section class="card feature-card">
+            <div class="mini-head">
+              <h2 class="feature-title">Recent videos</h2>
+              <span class="stamp" id="popVideoCount">0 saved</span>
+            </div>
+            <ul class="pop-queue" id="popVideoList"></ul>
+          </section>
+        </div>
+
+        <div class="subview" id="player-panel-settings">
+          <section class="card feature-card">
+            <div class="mini-head">
+              <h2 class="feature-title">Player settings</h2>
+              <span class="stamp">Saved on this profile</span>
+            </div>
+
+            <label class="field">
+              <span class="eyebrow">Preferred player size</span>
+              <select id="setSize">
+                <option value="mini">Mini</option>
+                <option value="medium">Medium</option>
+                <option value="full">Full</option>
+              </select>
+            </label>
+
+            <div class="setting-row">
+              <div>
+                <strong>Background playback</strong>
+                <span class="muted small">Keep music playing after the popup closes</span>
+              </div>
+              <button class="switch sm" id="setBackground" type="button" role="switch" aria-checked="true" aria-label="Background playback">
+                <span></span>
+              </button>
+            </div>
+
+            <label class="field">
+              <span class="eyebrow">Default PIN mode</span>
+              <select id="setPinDefault">
+                <option value="video">PIN Video — floating video</option>
+                <option value="audio">PIN Audio Only — no video image</option>
+              </select>
+            </label>
+
+            <div class="setting-row">
+              <div>
+                <strong>Remember last PIN mode</strong>
+                <span class="muted small">The next PIN uses the mode you used last</span>
+              </div>
+              <button class="switch sm" id="setPinRemember" type="button" role="switch" aria-checked="true" aria-label="Remember last PIN mode">
+                <span></span>
+              </button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>Activate PIN when playback starts</strong>
+                <span class="muted small">For video only. The popup then hands the video to the PIN window</span>
+              </div>
+              <button class="switch sm" id="setPinAuto" type="button" role="switch" aria-checked="false" aria-label="Activate PIN when playback starts">
+                <span></span>
+              </button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>Exit PIN when playback stops</strong>
+                <span class="muted small">Closes the PIN window when the video ends</span>
+              </div>
+              <button class="switch sm" id="setPinExit" type="button" role="switch" aria-checked="false" aria-label="Exit PIN when playback stops">
+                <span></span>
+              </button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>Pause when another audio source starts</strong>
+                <span class="muted small">Uses media elements on the pages you open</span>
+              </div>
+              <button class="switch sm" id="setConflict" type="button" role="switch" aria-checked="false" aria-label="Pause when another audio source starts">
+                <span></span>
+              </button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>Resume after the popup closes</strong>
+                <span class="muted small">Off pauses music when the popup closes</span>
+              </div>
+              <button class="switch sm" id="setResume" type="button" role="switch" aria-checked="true" aria-label="Resume after the popup closes">
+                <span></span>
+              </button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <strong>Restore previous player state</strong>
+                <span class="muted small">Brings back the queue and position, paused</span>
+              </div>
+              <button class="switch sm" id="setRestore" type="button" role="switch" aria-checked="true" aria-label="Restore previous player state">
+                <span></span>
+              </button>
+            </div>
+
+            <p class="mini-note" id="popSettingsStatus" role="status" aria-live="polite"></p>
+            <p class="mini-note">
+              A browser popup cannot stay above other applications. Pin and Fullscreen use the
+              extension’s player window and Chrome’s Picture-in-Picture, which Chrome keeps on top.
+            </p>
+          </section>
+        </div>
+
+        <div class="subview" id="player-panel-downloads">
+          <section class="card feature-card">
+            <div class="mini-head">
+              <h2 class="feature-title">Downloads</h2>
+              <span class="stamp" id="dlCount">0</span>
+            </div>
+            <p class="mini-note">
+              Downloads use Chrome’s download manager. They keep going when this popup closes.
+              Only direct media links that the server allows are downloaded.
+            </p>
+            <ul class="pop-queue" id="dlList"></ul>
+            <p class="mini-note" id="dlStatus" role="status" aria-live="polite"></p>
+          </section>
+        </div>
       </div>
     </div>
 

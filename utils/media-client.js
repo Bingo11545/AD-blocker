@@ -17,6 +17,8 @@
  * UI spinning. Chrome's own wording is never shown.
  */
 
+import { resolveDownload, startOption as startSharedOption } from './download-service.js';
+
 const MSG = globalThis.FXY?.MSG || {};
 
 const TRANSIENT = /message port closed|receiving end does not exist|could not establish|extension context invalidated|background worker is unavailable/i;
@@ -550,7 +552,21 @@ export function createPasteDownloader(config) {
     renderInfo(result);
   }
 
-  /** Ask the local engine for the real formats of a recognised platform video. */
+  /** Ask the shared download service for the real formats of a platform video. */
+  function applyResolved(result, data) {
+    if (data.title) result.title = data.title;
+    if (data.author) result.channel = data.author;
+    if (data.duration) {
+      result.duration = data.duration;
+      result.durationText = formatDuration(data.duration);
+    }
+    if (data.thumbnail) result.thumbnail = data.thumbnail;
+    result.qualities = (Array.isArray(data.options) ? data.options : []).map((option) => ({ ...option }));
+    result.downloadable = result.qualities.length > 0;
+    result.formatSource = result.qualities.length ? 'engine' : 'none';
+    result.status = result.qualities.length ? 'formats' : 'no-formats';
+  }
+
   async function resolvePlatform(result) {
     const status = await refreshEngine(true);
     if (!status.available) {
@@ -569,55 +585,20 @@ export function createPasteDownloader(config) {
     }
 
     setNotice('The local engine is reading the available formats…');
-    const probe = await mediaRequest(MSG.ENGINE_PROBE, { url: result.watchUrl || result.url }, { timeout: 150_000 });
-    if (!probe.success) {
-      setNotice(probe.error || 'The local engine could not read this video.', 'error');
-      return;
-    }
-
-    const info = probe.data || {};
-    if (info.title) result.title = info.title;
-    if (info.channel) result.channel = info.channel;
-    if (info.duration) {
-      result.duration = info.duration;
-      result.durationText = formatDuration(info.duration);
-    }
-    if (info.thumbnail) result.thumbnail = info.thumbnail;
-
-    const formats = Array.isArray(info.formats) ? info.formats : [];
-    result.qualities = formats.map((format) => ({
-      id: format.id,
-      formatId: format.id,
-      format: format.format,
-      label: format.label,
-      height: format.height,
-      width: format.width,
-      size: format.size,
-      needsAudio: format.needsAudio === true,
-      kind: format.kind,
-      source: 'engine',
-      url: result.watchUrl || result.url
-    }));
-    result.downloadable = result.qualities.length > 0;
-    result.formatSource = result.qualities.length ? 'engine' : 'none';
-    result.status = result.qualities.length ? 'formats' : 'no-formats';
-
+    // Same call the player and the floating circle use, so the option list cannot drift.
+    const resolved = await resolveDownload(result.watchUrl || result.url);
+    if (resolved.data) applyResolved(result, resolved.data);
     renderInfo(result);
     renderQualities(result);
 
-    if (result.qualities.length) {
-      setNotice(
-        `The local engine reports ${result.qualities.length} downloadable format${result.qualities.length === 1 ? '' : 's'}. Choose one and download.`,
-        'ok'
-      );
-    } else {
-      setNotice(
-        info.reason === 'live'
-          ? 'This is a live stream, which the engine cannot save as a file.'
-          : 'The local engine found no downloadable formats. The video may be live, private, region-locked, paid or protected.',
-        'warn'
-      );
+    if (!resolved.success) {
+      setNotice(resolved.error || 'The local engine could not read this video.', 'warn');
+      return;
     }
+    setNotice(
+      `The local engine reports ${result.qualities.length} downloadable format${result.qualities.length === 1 ? '' : 's'}. Choose one and download.`,
+      'ok'
+    );
   }
 
   async function detect() {
@@ -673,19 +654,15 @@ export function createPasteDownloader(config) {
     stopStatus();
     setNotice('Asking the local engine to start the download…');
 
-    const response = await mediaRequest(
-      MSG.ENGINE_DOWNLOAD,
+    const response = await startSharedOption(
       {
-        url: quality.url || result.watchUrl || result.url,
-        formatId: quality.formatId || quality.id,
-        needsAudio: quality.needsAudio === true,
-        title: result.title,
-        filename: result.title,
-        ext: quality.format,
         platform: result.platform,
-        formatLabel: quality.label
+        watchUrl: result.watchUrl,
+        url: result.url,
+        title: result.title,
+        options: [quality]
       },
-      { timeout: 45_000 }
+      quality
     );
 
     if (!response.success) {
@@ -726,11 +703,16 @@ export function createPasteDownloader(config) {
     stopStatus();
     setNotice('Starting the download…');
 
-    const response = await mediaRequest(MSG.DOWNLOAD_START, {
-      url: quality.url || result.finalUrl || result.url,
-      filename: result.filename || result.title,
-      format: quality.format || result.format
-    });
+    const response = await startSharedOption(
+      {
+        platform: '',
+        url: quality.url || result.finalUrl || result.url,
+        title: result.title,
+        filename: result.filename || result.title,
+        options: [quality]
+      },
+      quality
+    );
 
     if (!response.success) {
       if (downloadBtn) downloadBtn.disabled = false;

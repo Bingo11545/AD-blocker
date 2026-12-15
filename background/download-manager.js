@@ -163,7 +163,8 @@ export async function startMediaDownload(payload) {
       url: check.href,
       filename,
       conflictAction: 'uniquify',
-      saveAs: false
+      // The floating download preferences can ask Chrome for a save dialog.
+      saveAs: payload && payload.saveAs === true
     });
   } catch (error) {
     return { success: false, error: describeDownloadError(error) };
@@ -294,6 +295,39 @@ export async function downloadHistory() {
 export async function clearDownloadHistory() {
   await writeHistory([]);
   return { success: true, data: { cleared: true } };
+}
+
+/** Open a finished file with its default application (Chrome's own download entry). */
+export async function openDownloadedFile(id) {
+  const numeric = Number(id);
+  if (!Number.isInteger(numeric)) return { success: false, error: 'That download id is not valid.' };
+  try {
+    const [entry] = await chrome.downloads.search({ id: numeric });
+    if (!entry || entry.state !== 'complete') {
+      return { success: false, error: 'That file is not finished yet, so it cannot open.' };
+    }
+    if (entry.exists === false) {
+      return { success: false, error: 'The file is no longer on disk. Download it again.' };
+    }
+    await chrome.downloads.open(numeric);
+    return { success: true, data: { opened: numeric } };
+  } catch (error) {
+    return { success: false, error: 'Chrome could not open that file.' };
+  }
+}
+
+/** Highlight the file in the system file manager. */
+export async function showDownloadedFile(id) {
+  const numeric = Number(id);
+  if (!Number.isInteger(numeric)) return { success: false, error: 'That download id is not valid.' };
+  try {
+    const [entry] = await chrome.downloads.search({ id: numeric });
+    if (!entry) return { success: false, error: 'Chrome no longer lists that download.' };
+    chrome.downloads.show(numeric);
+    return { success: true, data: { shown: numeric } };
+  } catch (error) {
+    return { success: false, error: 'Chrome could not show that file in its folder.' };
+  }
 }
 
 // Keep the stored snapshot honest when Chrome reports a change without anyone
