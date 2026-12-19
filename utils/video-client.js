@@ -440,6 +440,7 @@ export function createVideoPlayer(ui, options = {}) {
     if (ui.duration) ui.duration.textContent = duration ? formatTime(duration) : '--:--';
     if (ui.play) {
       const playing = !ui.video.paused && !ui.video.ended;
+      ui.play.disabled = false;
       ui.play.classList.toggle('playing', playing);
       ui.play.dataset.playing = playing ? 'true' : 'false';
       ui.play.setAttribute('aria-label', playing ? 'Pause video' : 'Play video');
@@ -447,6 +448,7 @@ export function createVideoPlayer(ui, options = {}) {
     }
     if (ui.mute) {
       const muted = directMuted();
+      ui.mute.disabled = false;
       ui.mute.dataset.muted = muted ? 'true' : 'false';
       ui.mute.setAttribute('aria-pressed', muted ? 'true' : 'false');
       ui.mute.setAttribute('aria-label', muted ? 'Unmute video' : 'Mute video');
@@ -700,7 +702,13 @@ export function createVideoPlayer(ui, options = {}) {
       ui.seek.value = '0';
       ui.seek.disabled = true;
     }
-    if (ui.play) ui.play.disabled = true;
+    if (ui.play) {
+      ui.play.disabled = true;
+      ui.play.classList.remove('playing');
+      ui.play.dataset.playing = 'false';
+      ui.play.setAttribute('aria-label', 'Play video');
+      ui.play.title = 'Play';
+    }
     if (ui.mute) ui.mute.disabled = true;
     startStateTimer();
     ytHeard = false;
@@ -803,6 +811,8 @@ export function createVideoPlayer(ui, options = {}) {
       }
     }
     if (muted !== null && muted !== undefined) ui.video.muted = Boolean(muted);
+    if (ui.play) ui.play.disabled = false;
+    if (ui.mute) ui.mute.disabled = false;
     startStateTimer();
     if (autoplay) {
       try {
@@ -1266,7 +1276,7 @@ export function createVideoPlayer(ui, options = {}) {
       };
       const playBtn = makeButton('fxy-audio-play', 'Pause');
       const muteBtn = makeButton('fxy-audio-mute', 'Mute');
-      const backBtn = makeButton('fxy-audio-back', 'Video');
+      const backBtn = makeButton('fxy-audio-back', 'Return to video');
       playBtn.addEventListener('click', () => toggle());
       muteBtn.addEventListener('click', () => {
         if (mode === 'youtube') setMuted(!youtubeMuted(yt.state));
@@ -1336,10 +1346,13 @@ export function createVideoPlayer(ui, options = {}) {
   }
 
   async function restore() {
+    // Automatic restore must never replace media the user already opened.
+    if (mode || current) return false;
     try {
       const stored = await storageLocalGet(VIDEO_STATE_KEY);
       const state = stored[VIDEO_STATE_KEY];
       if (!state || !state.kind) return false;
+      if (mode || current) return false;
       const options = {
         autoplay: false,
         position: Number(state.position) || 0,

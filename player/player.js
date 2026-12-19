@@ -1120,7 +1120,7 @@ async function currentWindowId() {
  *           window stays open with working controls, and an optional Document
  *           Picture-in-Picture control window can stay above other windows.
  */
-async function applyPinMode(mode) {
+async function applyPinMode(mode, { requestPip = true } = {}) {
   const wanted = mode === 'audio' ? 'audio' : 'video';
   const winId = await currentWindowId();
   if (!video) {
@@ -1161,7 +1161,9 @@ async function applyPinMode(mode) {
     // one it refuses; the "Audio controls on top" button stays available.
     const pipResult = await video.openAudioOnlyPip({
       onReturnToVideo: () => {
-        void applyPinMode('video');
+        // Returning from audio-only restores the picture in this window; it must not
+        // jump into a muted Picture-in-Picture window.
+        void applyPinMode('video', { requestPip: false });
       }
     });
     if (!pipResult.ok && ui.pinFloat) {
@@ -1186,6 +1188,15 @@ async function applyPinMode(mode) {
     if (winId) await chrome.windows.update(winId, { state: 'normal', focused: true });
   } catch (error) {
     /* the window is already normal */
+  }
+  if (!requestPip) {
+    if (snap.pipActive || document.pictureInPictureElement) video.closePictureInPicture();
+    setPinStatus('PIN Audio Only is off. The video picture is visible again and the sound continues.', 'ok');
+    const prior = (await readPinState()) || {};
+    if (winId) {
+      void writePinState({ ...prior, windowId: winId, mode: 'video', media: snap, startedAt: Date.now() });
+    }
+    return true;
   }
   if (snap.pipActive || document.pictureInPictureElement) {
     setPinStatus('PIN video is active in Chrome Picture-in-Picture.', 'ok');
@@ -1251,7 +1262,7 @@ async function initPinMode() {
     ui.pinFloat.addEventListener('click', () => {
       if (!video) return;
       if (document.body.classList.contains('pin-audio')) {
-        void video.openAudioOnlyPip({ onReturnToVideo: () => void applyPinMode('video') });
+        void video.openAudioOnlyPip({ onReturnToVideo: () => void applyPinMode('video', { requestPip: false }) });
       } else {
         void applyPinMode('video');
       }

@@ -135,6 +135,13 @@ export async function resolveDownload(url) {
       url: watchUrl
     }));
 
+    let notice =
+      Array.isArray(details.formats) && details.formats.length
+        ? `The local engine reports ${options.length} downloadable format${options.length === 1 ? '' : 's'}.`
+        : details.notice || info.notice || '';
+    if (options.length && status.canMerge === false) {
+      notice = `${notice} ffmpeg was not found: formats marked “+ merged audio” need it. Install ffmpeg, or choose a format that already includes audio.`;
+    }
     const resolved = {
       ...base,
       platform: 'youtube',
@@ -144,9 +151,7 @@ export async function resolveDownload(url) {
       author: details.channel || '',
       options,
       engine: status,
-      notice: Array.isArray(details.formats) && details.formats.length
-        ? `The local engine reports ${options.length} downloadable format${options.length === 1 ? '' : 's'}.`
-        : details.notice || info.notice || '',
+      notice,
       reason: details.reason || ''
     };
 

@@ -12,6 +12,7 @@
 import './../utils/constants.js';
 import { getRemoteRules, getStatus, saveStatus } from './../utils/storage.js';
 import { compileFilterText } from './../utils/filter-compiler.js';
+import { RULE_ID as YOUTUBE_RULE_ID, ensureYouTubeEmbedRule } from './youtube-embed.js';
 
 const FXY = globalThis.FXY;
 const { RULESET_IDS, ID_BASE } = FXY;
@@ -133,10 +134,18 @@ function nextFreeId(start, used) {
 async function replaceDynamicRules(rules) {
   const api = chrome.declarativeNetRequest;
   const existing = await api.getDynamicRules();
-  const removeRuleIds = existing.map((rule) => rule.id);
+  // The YouTube embed Referer rule is owned by background/youtube-embed.js. It must
+  // survive every blocking-rule update, including startup and settings changes.
+  const keptYouTube = existing.filter((rule) => rule.id === YOUTUBE_RULE_ID);
+  const removeRuleIds = existing
+    .filter((rule) => rule.id !== YOUTUBE_RULE_ID)
+    .map((rule) => rule.id);
   const max = maxDynamicRules();
-  const capped = rules.slice(0, Math.max(0, max - 5));
-  await api.updateDynamicRules({ removeRuleIds, addRules: capped });
+  const capped = rules
+    .filter((rule) => rule.id !== YOUTUBE_RULE_ID)
+    .slice(0, Math.max(0, max - 5 - keptYouTube.length));
+  await api.updateDynamicRules({ removeRuleIds, addRules: [...capped, ...keptYouTube] });
+  if (!keptYouTube.length) await ensureYouTubeEmbedRule().catch(() => {});
   return capped.length;
 }
 

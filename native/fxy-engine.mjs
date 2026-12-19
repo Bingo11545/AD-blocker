@@ -696,14 +696,30 @@ function revealPath(path, mode) {
   try {
     // "open file" hands the file to Windows' default player; "show folder" opens
     // Explorer with the file selected. Neither runs anything from the page.
-    const child =
-      mode === 'folder'
-        ? spawn('explorer.exe', [`/select,${target}`], { detached: true, stdio: 'ignore' })
-        : spawn('cmd.exe', ['/c', 'start', '', target], {
-            detached: true,
-            stdio: 'ignore',
-            windowsHide: true
-          });
+    let child;
+    if (mode === 'folder') {
+      child = spawn('explorer.exe', [`/select,${target}`], { detached: true, stdio: 'ignore' });
+    } else {
+      // The path travels in an environment variable, so shell characters in a
+      // downloaded file name can never become code. No cmd.exe is involved.
+      child = spawn(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-WindowStyle',
+          'Hidden',
+          '-Command',
+          'Start-Process -LiteralPath $env:FXY_OPEN_PATH'
+        ],
+        {
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true,
+          env: { ...process.env, FXY_OPEN_PATH: target }
+        }
+      );
+    }
     child.unref();
   } catch (error) {
     return { ok: false, error: 'Windows could not open that path.' };
@@ -824,6 +840,10 @@ async function handle(message) {
       }
 
       const formatId = String(params.formatId || 'best');
+      if (!/^[A-Za-z0-9._+-]{1,40}$/.test(formatId)) {
+        fail('Choose a valid format before downloading.');
+        return;
+      }
       const existing = activeJobForSpec(url, formatId);
       if (existing) {
         reply({ jobId: existing.jobId, folder: config.downloadDir, duplicate: true });

@@ -224,11 +224,21 @@ function cleanupPath(path) {
 
 function describeFsError(error) {
   const code = String(error?.code || '');
+  const cause = String(error?.cause?.code || '').toUpperCase();
   const text = String(error?.message || error || '');
   if (code === 'ENOSPC' || /no space left/i.test(text)) return 'There is not enough free disk space to finish the download.';
   if (code === 'EACCES' || code === 'EPERM') return 'Windows refused to write the file. Try choosing another download folder.';
   if (code === 'ENOENT') return 'The download folder disappeared while downloading. Choose another folder and retry.';
-  if (/aborted|cancelled/i.test(text)) return 'cancelled';
+  if (/cancelled/i.test(text)) return 'cancelled';
+  if (
+    /fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|socket hang up/i.test(`${text} ${cause}`) ||
+    ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNRESET', 'ETIMEDOUT'].includes(cause)
+  ) {
+    return 'The server could not be reached. Check the link and your internet connection.';
+  }
+  if (/terminated|aborted|premature close|other side closed/i.test(text)) {
+    return 'The network connection stopped before the download finished. Check your connection and try again.';
+  }
   return text.slice(0, 300) || 'The download failed.';
 }
 
@@ -357,8 +367,9 @@ async function downloadDirect(config) {
       finish('cancelled');
       return;
     }
-    // Keep the .part file on a real failure so nothing the server already sent is lost.
-    patch({ status: 'failed', stage: 'Failed', error: describeFsError(error), speed: 0, eta: 0, tempPath: partPath }, true);
+    // A retry starts a new job, so a partial file from this job cannot be reused.
+    cleanupPath(partPath);
+    patch({ status: 'failed', stage: 'Failed', error: describeFsError(error), speed: 0, eta: 0 }, true);
     finish('failed');
   }
 }
@@ -385,11 +396,18 @@ function decodeEta(text) {
 function runYtDlp(config) {
   const spec = job.spec;
   const dir = config.downloadDir;
+  const ytDlp = spec.tools?.ytDlp || 'yt-dlp';
+  const ffmpeg = spec.tools?.ffmpeg || '';
+  if (spec.needsAudio === true && !ffmpeg) {
+    // Never save a silent video when the user chose a video+audio format.
+    const error =
+      'This format needs ffmpeg to merge the audio and video. Install ffmpeg and try again, or choose a format that already includes audio.';
+    patch({ status: 'failed', stage: 'Failed', error, speed: 0, eta: 0 }, true);
+    return Promise.resolve({ ok: false, error });
+  }
   const staging = join(dir, `.fxy-${jobId}`);
   mkdirSync(staging, { recursive: true });
 
-  const ytDlp = spec.tools?.ytDlp || 'yt-dlp';
-  const ffmpeg = spec.tools?.ffmpeg || '';
   const formatId = String(spec.formatId || 'best');
   const merge = spec.needsAudio === true && Boolean(ffmpeg);
   const selector = merge ? `${formatId}+bestaudio/${formatId}/best` : `${formatId}/best`;
@@ -510,7 +528,10 @@ function runYtDlp(config) {
         resolve({ ok: true, cancelled: true });
         return;
       }
-      const last = message || stderrTail.split(/\r?\n/).filter(Boolean).slice(-1)[0] || 'The download failed.';
+      let last = message || stderrTail.split(/\r?\n/).filter(Boolean).slice(-1)[0] || 'The download failed.';
+      if (/ENOENT|not recognized|not found/i.test(String(last)) && /yt-dlp|spawn/i.test(String(last))) {
+        last = 'yt-dlp could not be started. Install yt-dlp and try again.';
+      }
       patch(
         {
           status: 'failed',
