@@ -21,7 +21,7 @@ import {
 } from '../utils/player-client.js';
 import { createVideoPlayer } from '../utils/video-client.js';
 import { createDownloadPanel } from '../utils/download-panel.js';
-import { normalizePlayerSettings } from './media-model.js';
+import { normalizePlayerSettings, youtubeErrorText } from './media-model.js';
 import {
   createDownloadCenter,
   exportLocalFile,
@@ -127,6 +127,7 @@ export function initPopupPlayer(options = {}) {
     videoRestart: $('popVideoRestart'),
     videoDownloadNote: $('popVideoDownloadNote'),
     videoDlPanel: $('popVideoDlPanel'),
+    musicDlPanel: $('popMusicDlPanel'),
     dlList: $('dlList'),
     dlCount: $('dlCount'),
     dlStatus: $('dlStatus'),
@@ -156,6 +157,8 @@ export function initPopupPlayer(options = {}) {
   let handoffBusy = false;
   let downloads = null;
   let savedHint = null;
+  let youtubeEvent = null;
+  let autoPinnedFor = '';
 
   // ---------------------------------------------------------------- settings ----
   function paintSettings() {
@@ -368,6 +371,14 @@ export function initPopupPlayer(options = {}) {
           applySection('player', 'music');
           if (ui.addNote) ui.addNote.textContent = 'That source is audio. Add it in the Music tab.';
         },
+        onYouTube: (event) => {
+          youtubeEvent = event;
+          paintYouTubeRule();
+          if (event && event.event === 'error' && event.message) toast(event.message, 'error');
+          if (event && event.event === 'state' && event.state && event.state.playerState === 1) {
+            maybeAutoPin();
+          }
+        },
         // Video positions obey the same "restore previous state" preference.
         resumeAllowed: () => !settings || settings.startup !== 'empty',
         onChange: () => {}
@@ -422,13 +433,9 @@ export function initPopupPlayer(options = {}) {
     }
 
     if (ui.pip) {
-      ui.pip.addEventListener('click', async () => {
-        const result = await video.requestPictureInPicture();
-        if (!result.ok) toast(result.error, 'error');
-        else if (result.active) {
-          toast('Picture-in-Picture is open. It closes when the popup closes.', 'ok');
-        }
-      });
+      // The popup dies when it loses focus, and PiP dies with its document. PiP from
+      // the popup therefore hands the video to the PIN window first (real Chrome PiP).
+      ui.pip.addEventListener('click', () => void startPin('video'));
     }
 
     if (ui.full) ui.full.addEventListener('click', () => openHostWindow('fullscreen'));
@@ -530,8 +537,8 @@ export function initPopupPlayer(options = {}) {
     if (isYouTubeUrl(track.url) || track.kind === 'youtube') {
       // YouTube audio still goes through the shared download service, which reads the
       // real formats from the local engine or states the real reason.
-      const panel = ensureVideoDownloadPanel();
-      if (panel) await panel.open({ url: track.url, title: track.title, thumbnail: '' });
+      const panel = ensureMusicDownloadPanel();
+      if (panel) await panel.open({ url: track.url, title: track.title, thumbnail: track.artwork || '' });
       else toast('The download panel is not available in this window.', 'error');
       return;
     }
@@ -546,8 +553,24 @@ export function initPopupPlayer(options = {}) {
   }
 
   let videoDl = null;
+  let musicDl = null;
+  function ensureMusicDownloadPanel() {
+    if (!ui.musicDlPanel) return null;
+    ui.musicDlPanel.classList.remove('hidden');
+    if (!musicDl) {
+      musicDl = createDownloadPanel(ui.musicDlPanel, {
+        onToast: toast,
+        onStarted: () => {
+          if (downloads) setTimeout(() => void downloads.refresh(), 600);
+        }
+      });
+    }
+    return musicDl;
+  }
   function ensureVideoDownloadPanel() {
     if (!ui.videoDlPanel) return null;
+    // The container starts hidden in popup.html; the panel root also starts hidden.
+    ui.videoDlPanel.classList.remove('hidden');
     if (!videoDl) {
       videoDl = createDownloadPanel(ui.videoDlPanel, {
         onToast: toast,
@@ -682,10 +705,9 @@ export function initPopupPlayer(options = {}) {
     if (existing) {
       await sendPinCommand(wanted);
       try {
-        await chrome.windows.update(existing.windowId, {
-          state: wanted === 'audio' ? 'minimized' : 'normal',
-          focused: wanted === 'video'
-        });
+        // PIN Audio Only never minimizes or hides the window: the image is hidden with
+        // CSS inside the window and the sound continues from the same media.
+        await chrome.windows.update(existing.windowId, { state: 'normal', focused: true });
       } catch (error) {
         /* the window can be mid-close */
       }
@@ -704,14 +726,13 @@ export function initPopupPlayer(options = {}) {
       created = await chrome.windows.create({
         url,
         type: 'popup',
-        width: wanted === 'video' ? 540 : 420,
-        height: wanted === 'video' ? 400 : 300,
-        focused: wanted === 'video',
-        ...(wanted === 'audio' ? { state: 'minimized' } : {})
+        width: wanted === 'video' ? 540 : 440,
+        height: wanted === 'video' ? 400 : 320,
+        focused: true
       });
     } catch (error) {
       try {
-        created = await chrome.windows.create({ url, type: 'popup', width: 540, height: 400, focused: wanted === 'video' });
+        created = await chrome.windows.create({ url, type: 'popup', focused: true, width: 540, height: 400 });
       } catch (inner) {
         toast('Chrome could not open the PIN window.', 'error');
         return;
@@ -722,9 +743,6 @@ export function initPopupPlayer(options = {}) {
     await paintPinState();
     if (wanted === 'audio') {
       toast('PIN audio only started. The sound continues with no video image.', 'ok');
-      if (snapshot.kind === 'youtube') {
-        toast('YouTube may pause its embed when the window is minimized. If it does, use PIN Video.', 'error');
-      }
       return;
     }
     toast('PIN video started in the floating window. Press “Float above windows” there if Chrome asks for a click.', 'ok');
@@ -815,15 +833,49 @@ export function initPopupPlayer(options = {}) {
     if (!ui.youtubeFix || !runningInExtension()) return;
     try {
       const rules = await chrome.declarativeNetRequest.getDynamicRules();
-      const installed = rules.some((rule) => rule.id === YOUTUBE_RULE_ID);
-      ui.youtubeFix.textContent = installed
-        ? 'YouTube embed Referer rule: active. Error 153 is fixed for this extension.'
-        : 'YouTube embed Referer rule: not installed. Reload the extension, then try again.';
-      ui.youtubeFix.classList.toggle('ok', installed);
+      const rule = rules.find((item) => item.id === YOUTUBE_RULE_ID);
+      const header =
+        rule && rule.action && Array.isArray(rule.action.requestHeaders)
+          ? rule.action.requestHeaders.find((item) => String(item.header || '').toLowerCase() === 'referer')
+          : null;
+      const referer = header && header.value ? header.value : '';
+      const state = video ? video.getYouTubeState() : null;
+      let playback = 'No YouTube video is loaded.';
+      if (state && state.videoId) {
+        if (state.errorCode) {
+          playback = `YouTube reported error ${state.errorCode}: ${youtubeErrorText(state.errorCode)}`;
+        } else if (state.ready) {
+          playback =
+            state.playerState === 1
+              ? 'The embed reports playing.'
+              : state.playerState === 2
+                ? 'The embed reports paused.'
+                : 'The embed is ready.';
+        } else if (state.timedOut) {
+          playback = 'The embed did not report readiness.';
+        } else {
+          playback = 'Waiting for the embed to report its real state.';
+        }
+      }
+      ui.youtubeFix.textContent = rule
+        ? `YouTube embed Referer rule: installed (${referer || 'HTTPS app identity'}). ${playback}`
+        : 'YouTube embed Referer rule: not installed. Reload the extension to install it.';
+      ui.youtubeFix.classList.toggle('ok', Boolean(rule) && Boolean(state && state.ready && !state.errorCode));
+      ui.youtubeFix.classList.toggle('error', Boolean(state && (state.errorCode || state.timedOut)));
     } catch (error) {
       ui.youtubeFix.textContent =
         'FUTURE XY cannot read the YouTube Referer rule in this browser. Reload it, then try again.';
     }
+  }
+
+  function maybeAutoPin() {
+    if (!settings || settings.pinAuto !== true || !video) return;
+    const snapshot = video.snapshot();
+    if (!snapshot.kind) return;
+    const key = `${snapshot.kind}:${snapshot.localId || snapshot.videoId || snapshot.url}`;
+    if (autoPinnedFor === key) return;
+    autoPinnedFor = key;
+    void startPin(preferredPinMode());
   }
 
   /** Called by the popup for the player sub-section. */
@@ -889,16 +941,8 @@ export function initPopupPlayer(options = {}) {
   loadSettings({ quiet: true });
   void paintPinState();
   // Autoplay preference: PIN once per media when the user turned it on.
-  let autoPinnedFor = '';
   if (ui.video) {
-    ui.video.addEventListener('playing', () => {
-      if (!settings || settings.pinAuto !== true || !video) return;
-      const snapshot = video.snapshot();
-      const key = `${snapshot.kind}:${snapshot.localId || snapshot.videoId || snapshot.url}`;
-      if (!snapshot.kind || autoPinnedFor === key) return;
-      autoPinnedFor = key;
-      void startPin(preferredPinMode());
-    });
+    ui.video.addEventListener('playing', () => maybeAutoPin());
   }
 
   return {

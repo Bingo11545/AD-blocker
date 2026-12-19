@@ -495,6 +495,37 @@
   display: none;
 }
 
+/* PIN Audio Only: the picture is hidden, but the media stays rendered and playing. */
+.video-stage.audio-only video,
+.video-stage.audio-only iframe {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.video-stage.audio-only::after {
+  content: "PIN Audio Only — the video image is hidden and the sound continues.";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+#videoDlPanel,
+#musicDlPanel {
+  margin-top: 4px;
+}
+
+#videoDlPanel.hidden,
+#musicDlPanel.hidden {
+  display: none;
+}
+
 .video-controls {
   display: flex;
   flex-direction: column;

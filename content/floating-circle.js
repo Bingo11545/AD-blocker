@@ -418,7 +418,7 @@
       border: 1px solid rgba(255,255,255,.08); min-height: 150px; display: grid; place-items: center;
     }
     .stage video, .stage iframe { width: 100%; aspect-ratio: 16 / 9; display: block; border: 0; background: #000; }
-    .stage.audio-only video, .stage.audio-only iframe { visibility: hidden; }
+    .stage.audio-only video, .stage.audio-only iframe { opacity: 0; pointer-events: none; }
     .stage .empty { color: var(--muted); font-size: 11.5px; padding: 14px; text-align: center; }
 
     .link-row { display: grid; gap: 3px; padding: 7px 8px; border-radius: 9px; border: 1px solid rgba(255,255,255,.07); }
@@ -609,6 +609,7 @@
             <div class="status" data-role="music-status"></div>
             <div class="row"><span class="badge" data-role="music-count">0 tracks</span>
               <button class="btn ghost" type="button" data-role="music-download">Download track</button></div>
+            <div class="hidden" data-role="music-dlp-container"></div>
             <ul class="list" data-role="music-list" style="list-style:none;margin:0;padding:0"></ul>
           </div>
 
@@ -616,7 +617,7 @@
             <div class="stage" data-role="video-stage">
               <div class="empty" data-role="video-empty">Detect a video, then press Play. Direct MP4/WebM files and YouTube's official embed are supported.</div>
               <video data-role="video" playsinline></video>
-              <iframe data-role="video-frame" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+              <iframe data-role="video-frame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"></iframe>
             </div>
             <div class="seek"><span data-role="video-elapsed">0:00</span>
               <input type="range" min="0" max="0" step="1" value="0" data-role="video-seek">
@@ -647,7 +648,7 @@
             </div>
             <div class="hidden" data-role="video-dlp-container"></div>
             <div class="status" data-role="video-status"></div>
-            <p class="note">Picture-in-Picture is real Chrome PiP from this click. PIN Audio Only hides the picture and keeps the same player running; YouTube may pause a hidden embed. Position, volume and speed are kept between modes.</p>
+            <p class="note">Picture-in-Picture is real Chrome PiP from this click. For YouTube, Chrome opens the video in its Document Picture-in-Picture window when this Chrome build supports it. PIN Audio Only hides the picture and keeps the same player running. Position, volume and speed are kept between modes.</p>
           </div>
 
           <div class="view hidden" data-view="shot">
@@ -1357,6 +1358,29 @@
     });
   }
 
+  function ensureMusicDlPanel() {
+    if (!ui.musicDlContainer) return Promise.resolve(null);
+    ui.musicDlContainer.classList.remove('hidden');
+    if (modules && modules.dlp) {
+      if (!ensureMusicDlPanel.instance) {
+        ensureMusicDlPanel.instance = modules.dlp.createDownloadPanel(ui.musicDlContainer, {
+          onToast: toast,
+          onStarted: () => {
+            if (downloads) setTimeout(() => void downloads.refresh(), 600);
+          }
+        });
+      }
+      return Promise.resolve(ensureMusicDlPanel.instance);
+    }
+    return importModules().then((mod) => {
+      if (!mod) {
+        toast(moduleError || 'The download panel could not be loaded.', 'error');
+        return null;
+      }
+      return ensureMusicDlPanel();
+    });
+  }
+
   function ensureMusic() {
     if (music) return Promise.resolve(modules);
     return importModules().then((mod) => {
@@ -1731,6 +1755,7 @@
       videoRate: q('[data-role="video-rate"]'),
       videoStatus: q('[data-role="video-status"]'),
       videoDlContainer: q('[data-role="video-dlp-container"]'),
+      musicDlContainer: q('[data-role="music-dlp-container"]'),
       videoUrl: q('[data-role="video-url"]'),
       shotView: q('[data-view="shot"]'),
       shotStatus: q('[data-role="shot-status"]'),
@@ -1951,13 +1976,19 @@
         ui.musicStatus.textContent = 'Local files are already on your computer.';
         return;
       }
-      if (String(track.url || '').includes('youtube.com') || track.kind === 'youtube') {
-        ui.musicStatus.textContent = 'YouTube controls this stream. The extension does not download it.';
+      const panel = await ensureMusicDlPanel();
+      if (!panel) {
+        ui.musicStatus.textContent = 'The download panel could not be loaded.';
         return;
       }
-      const center = await ensureDownloads();
-      const result = await center.start({ url: track.url, title: track.title, format: extOf(track.url), kind: 'audio' });
-      ui.musicStatus.textContent = result.success ? 'Download started.' : result.error || 'The download could not start.';
+      const url = track.url || (track.videoId ? `https://www.youtube.com/watch?v=${track.videoId}` : '');
+      if (!url) {
+        ui.musicStatus.textContent = 'This track has no source link to download.';
+        return;
+      }
+      ui.musicStatus.textContent = 'Checking the download source with the shared downloader…';
+      await panel.open({ url, title: track.title || 'Audio', thumbnail: track.artwork || '' });
+      ui.musicStatus.textContent = '';
     });
 
     ui.videoLoad.addEventListener('click', async () => {
@@ -1984,11 +2015,19 @@
       try {
         const result = await player.requestPictureInPicture();
         const message = (result && (result.error || result.message)) || '';
-        if (result && result.ok && result.active !== false && document.pictureInPictureElement) {
-          ui.videoStatus.textContent = 'PIN video is active in Chrome Picture-in-Picture.';
+        if (result && result.ok && result.active !== false) {
+          ui.videoStatus.textContent =
+            result.kind === 'document'
+              ? 'YouTube is in Chrome Document Picture-in-Picture. Use “Back to player” in that window to return.'
+              : 'PIN video is active in Chrome Picture-in-Picture.';
           ui.videoStatus.classList.add('ok');
+          ui.videoStatus.classList.remove('error');
+        } else if (result && result.ok) {
+          ui.videoStatus.textContent = 'Picture-in-Picture closed. The video stays at the same position.';
+          ui.videoStatus.classList.remove('error');
         } else {
-          ui.videoStatus.textContent = message || 'Chrome did not start Picture-in-Picture. Load a direct video first.';
+          ui.videoStatus.textContent = message || 'Chrome did not start Picture-in-Picture.';
+          ui.videoStatus.classList.add('error');
         }
       } catch (error) {
         ui.videoStatus.textContent = (error && error.message) || 'Chrome refused Picture-in-Picture.';
@@ -2006,9 +2045,7 @@
       const hidden = ui.videoStage.classList.toggle('audio-only');
       ui.videoAudio.textContent = hidden ? 'Return to video' : 'PIN Audio Only';
       ui.videoStatus.textContent = hidden
-        ? snapshot.kind === 'youtube'
-          ? 'Audio only. YouTube may pause a hidden embed; the video keeps its position.'
-          : 'Audio only. The video is hidden and the sound keeps playing.'
+        ? 'PIN Audio Only. The picture is hidden and the same player keeps the sound going.'
         : 'Video restored at the same position.';
     });
     ui.videoFullscreen.addEventListener('click', async () => {

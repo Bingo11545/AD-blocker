@@ -334,8 +334,9 @@ for (const [file, needle] of [
   ['player/popup-player.js', 'createVideoPlayer'],
   ['player/player.js', 'createPlayerController'],
   // The popup video surface and the YouTube Referer fix must stay wired in.
-  ['utils/video-client.js', 'youtubeEmbedUrl'],
+  ['player/youtube-controller.js', 'youtubeEmbedUrl'],
   ['utils/video-client.js', 'youtubeErrorText'],
+  ['utils/video-client.js', 'createYouTubeController'],
   ['background/player.js', 'ensureYouTubeEmbedRule'],
   ['background/player.js', 'youtubeEmbedRuleStatus'],
   // Downloads live in the player, through the worker's chrome.downloads bridge.

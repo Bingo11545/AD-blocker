@@ -55,6 +55,7 @@ import {
   recorderShowFolder
 } from './recorder.js';
 import { updateLink } from './../utils/link-store.js';
+import { ensureYouTubeEmbedRule } from './youtube-embed.js';
 import {
   startScreenshot,
   screenshotStatus,
@@ -1118,6 +1119,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 // Registered synchronously so a port from any player surface is always accepted.
 registerPlayerSurface();
+
+// The YouTube embed Referer rule must be in place before the first embed frame loads.
+// Install it on every worker start; playerStatus() also repairs it when a player
+// asks for its status.
+ensureYouTubeEmbedRule().catch(() => {});
 
 chrome.runtime.onInstalled.addListener(() => {
   playerLifecycle({ startup: true }).catch((error) => {

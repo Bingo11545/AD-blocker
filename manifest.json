@@ -96,6 +96,7 @@
         "utils/positions.js",
         "utils/video-client.js",
         "player/media-model.js",
+        "player/youtube-controller.js",
         "background/media-probe.js"
       ],
       "matches": ["<all_urls>"]

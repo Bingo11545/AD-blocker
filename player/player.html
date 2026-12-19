@@ -86,6 +86,7 @@
               </button>
             </div>
             <p class="mini-note" id="downloadNote" role="status" aria-live="polite"></p>
+            <div id="musicDlPanel" class="hidden"></div>
 
             <div class="volume-row">
               <svg viewBox="0 0 24 24" aria-hidden="true" class="vol-icon"><path d="M4 9h3l5-4v14l-5-4H4z"></path><path d="M16 9a4 4 0 0 1 0 6"></path></svg>
@@ -152,7 +153,6 @@
             class="hidden"
             title="Video player"
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-            allowfullscreen
             referrerpolicy="strict-origin-when-cross-origin"
           ></iframe>
           <div class="video-empty" id="videoEmpty">
@@ -193,6 +193,7 @@
             <button class="btn ghost small" id="videoClose" type="button">Close</button>
           </div>
           <p class="mini-note" id="videoDownloadNote" role="status" aria-live="polite"></p>
+          <div id="videoDlPanel" class="hidden"></div>
           <div class="pin-row hidden" id="pinControls">
             <button class="btn small ghost" id="pinVideo" type="button">PIN Video</button>
             <button class="btn small ghost" id="pinAudio" type="button">PIN Audio Only</button>
@@ -200,7 +201,6 @@
             <button class="btn small ghost" id="pinUnpin" type="button">Unpin</button>
           </div>
           <p class="mini-note" id="pinStatus" role="status" aria-live="polite"></p>
-          </div>
           <div class="volume-row">
             <svg viewBox="0 0 24 24" aria-hidden="true" class="vol-icon"><path d="M4 9h3l5-4v14l-5-4H4z"></path><path d="M16 9a4 4 0 0 1 0 6"></path></svg>
             <input id="videoVolume" type="range" min="0" max="100" step="1" value="100" aria-label="Video volume" />
@@ -231,8 +231,8 @@
             <h2 class="card-title">What stays on top</h2>
             <ul class="check-list">
               <li>Chrome cannot keep an ordinary window above every desktop app.</li>
-              <li><strong>Pin</strong> uses Document Picture-in-Picture, which Chrome keeps above other windows.</li>
-              <li>Picture-in-Picture needs Chrome 116 or newer; direct video files support it.</li>
+              <li><strong>Picture-in-Picture</strong> uses Chrome’s real PiP window, which Chrome keeps above other windows.</li>
+              <li>Direct video files use Chrome’s video PiP. A YouTube video opens in Chrome’s Document Picture-in-Picture window.</li>
               <li>A YouTube embed keeps YouTube’s controls and restrictions.</li>
             </ul>
           </section>

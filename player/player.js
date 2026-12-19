@@ -2,9 +2,10 @@
  * FUTURE XY Media Player - page and mini window controller.
  *
  * Music playback is owned by the offscreen engine, so this page only sends
- * commands and renders the engine's real state. Video plays in this page (a direct
- * file in an HTMLVideoElement, a YouTube link in YouTube's own embed), because a
- * video needs a visible surface. Starting a video pauses the music session first.
+ * commands and renders the engine's real state. Video plays in this page through the
+ * shared video client (a direct file in an HTMLVideoElement, a YouTube link in
+ * YouTube's own embed with the real postMessage controller), because a video needs
+ * a visible surface. Starting a video pauses the music session first.
  */
 import { sendRequest } from '../utils/messaging.js';
 import {
@@ -14,13 +15,13 @@ import {
   createHistoryView,
   storeLocalFile
 } from '../utils/player-client.js';
+import { createVideoPlayer } from '../utils/video-client.js';
+import { createDownloadPanel } from '../utils/download-panel.js';
 import {
   classifySource,
   normalizePlayerSettings,
   formatTime,
-  youtubeEmbedUrl,
-  youtubeErrorText,
-  describeMediaError
+  youtubeErrorText
 } from './media-model.js';
 import {
   createDownloadCenter,
@@ -29,7 +30,6 @@ import {
   isAudioFormat,
   isYouTubeUrl
 } from '../utils/media-download.js';
-import { clearPosition, videoPositionKey } from '../utils/positions.js';
 import {
   clearPinState,
   readPinState,
@@ -93,8 +93,10 @@ const ui = {
   playerStatus: $('playerStatus'),
   download: $('download'),
   downloadNote: $('downloadNote'),
+  musicDlPanel: $('musicDlPanel'),
   videoDownload: $('videoDownload'),
   videoDownloadNote: $('videoDownloadNote'),
+  videoDlPanel: $('videoDlPanel'),
   videoRestart: $('videoRestart'),
   miniDownload: $('miniDownload'),
   sourceUrl: $('sourceUrl'),
@@ -187,6 +189,18 @@ const backgroundNotes = {
   never: 'Audio pauses as soon as the player is closed.'
 };
 
+// Shared state. Declared before the music controller, because the music state
+// callback pauses a playing video.
+let pageSettings = null;
+let controller = null;
+let playlistView = null;
+let historyView = null;
+let latestHistory = [];
+let video = null;
+let videoDlInstance = null;
+let musicDlInstance = null;
+let pinExitOnStop = false;
+
 function applySettingsToPage(settings) {
   if (!settings) return;
   if (ui.modeStamp) ui.modeStamp.textContent = backgroundLabels[settings.backgroundPlayback] || '';
@@ -206,11 +220,7 @@ function applySettingsToPage(settings) {
   }
 }
 
-// -------------------------------------------------------------------- music ----\n
-let controller = null;
-let playlistView = null;
-let historyView = null;
-let latestHistory = [];
+// -------------------------------------------------------------------- music ----
 
 if (!IS_MINI && ui.queueList) {
   controller = createPlayerController(
@@ -251,7 +261,7 @@ if (!IS_MINI && ui.queueList) {
         if (Array.isArray(history)) {
           latestHistory = history;
           if (historyView) historyView.render(history);
-          renderVideoLibrary();
+          if (!IS_MINI) renderVideoLibrary();
         }
       },
       onToast: toast
@@ -267,7 +277,7 @@ if (!IS_MINI && ui.queueList) {
     onToast: toast
   });
 
-  const adder = createSourceAdder(
+  createSourceAdder(
     {
       url: ui.sourceUrl,
       addBtn: ui.addUrl,
@@ -301,7 +311,7 @@ if (!IS_MINI && ui.queueList) {
   }, 5000);
 }
 
-// ----------------------------------------------------------------- settings ----\n
+// ----------------------------------------------------------------- settings ----
 async function loadSettings() {
   const response = await sendRequest(MSG.PLAYER_SETTINGS, {}, { timeout: 12_000 });
   if (!response.success) {
@@ -311,7 +321,8 @@ async function loadSettings() {
     }
     return;
   }
-  applySettingsToPage(response.settings);
+  pageSettings = normalizePlayerSettings(response.settings);
+  applySettingsToPage(pageSettings);
 }
 
 async function saveSettings(patch) {
@@ -324,8 +335,8 @@ async function saveSettings(patch) {
     toast(response.error || 'The setting could not be saved.', 'error');
     return;
   }
-  const settings = normalizePlayerSettings(response.settings);
-  applySettingsToPage(settings);
+  pageSettings = normalizePlayerSettings(response.settings);
+  applySettingsToPage(pageSettings);
   if (ui.settingsStatus) {
     ui.settingsStatus.textContent = 'Saved.';
     ui.settingsStatus.classList.remove('error');
@@ -362,7 +373,7 @@ if (ui.openSettingsTab) {
   ui.openSettingsTab.addEventListener('click', () => showTab('settings'));
 }
 
-// -------------------------------------------------------------------- tabs ----\n
+// -------------------------------------------------------------------- tabs ----
 const TABS = ['music', 'video', 'settings'];
 function showTab(name) {
   const wanted = TABS.includes(name) ? name : 'music';
@@ -400,19 +411,7 @@ if (ui.openBlocker) {
   });
 }
 
-// ----------------------------------------------------------------- position ----\n
-let videoSaveTimer = null;
-function saveVideoState(patch) {
-  clearTimeout(videoSaveTimer);
-  videoSaveTimer = setTimeout(async () => {
-    try {
-      await chrome.storage.local.set({ [VIDEO_STATE_KEY]: { ...patch, updatedAt: Date.now() } });
-    } catch (error) {
-      /* position memory is a convenience */
-    }
-  }, 1000);
-}
-
+// ----------------------------------------------------------------- position ----
 async function readVideoState() {
   try {
     const stored = await chrome.storage.local.get(VIDEO_STATE_KEY);
@@ -431,27 +430,7 @@ async function readVideoLibrary() {
   }
 }
 
-async function rememberVideo(entry) {
-  const library = await readVideoLibrary();
-  const next = [
-    { ...entry, addedAt: Date.now() },
-    ...library.filter((item) => `${item.kind}:${item.url || item.localId}` !== `${entry.kind}:${entry.url || entry.localId}`)
-  ].slice(0, 20);
-  try {
-    await chrome.storage.local.set({ [VIDEO_LIBRARY_KEY]: next });
-  } catch (error) {
-    /* the library is a convenience */
-  }
-  renderVideoLibrary();
-}
-
-// -------------------------------------------------------------------- video ----\n
-let videoMode = ''; // 'direct' | 'youtube' | ''
-let videoDragging = false;
-let ytReadyAt = 0;
-let ytStateTimer = null;
-let currentVideo = null;
-
+// -------------------------------------------------------------------- video ----
 function setVideoStatus(text, kind = '') {
   if (!ui.videoStatus) return;
   ui.videoStatus.textContent = text;
@@ -460,8 +439,8 @@ function setVideoStatus(text, kind = '') {
 }
 
 function videoIsPlaying() {
-  if (videoMode === 'direct') return Boolean(ui.videoEl && !ui.videoEl.paused && !ui.videoEl.ended);
-  return false;
+  const snap = video && video.snapshot();
+  return Boolean(snap && snap.playing);
 }
 
 function pauseMusicForVideo() {
@@ -471,280 +450,127 @@ function pauseMusicForVideo() {
 }
 
 function pauseVideoForMusic() {
-  if (videoMode !== 'direct' || !ui.videoEl) return;
-  if (!ui.videoEl.paused) ui.videoEl.pause();
+  if (!video) return;
+  const snap = video.snapshot();
+  if (snap.mode && snap.playing) video.pause();
 }
 
-function updateVideoLabels() {
-  if (videoMode !== 'direct' || !ui.videoEl) return;
-  const duration = Number(ui.videoEl.duration) || 0;
-  const position = Number(ui.videoEl.currentTime) || 0;
-  if (ui.videoSeek && !videoDragging) {
-    ui.videoSeek.max = String(Math.max(1, Math.round(duration)));
-    ui.videoSeek.value = String(Math.min(Math.round(position), Math.max(1, Math.round(duration))));
-  }
-  if (ui.videoElapsed) ui.videoElapsed.textContent = formatTime(position);
-  if (ui.videoDuration) ui.videoDuration.textContent = duration ? formatTime(duration) : '--:--';
-  if (ui.videoPlay) {
-    const playing = !ui.videoEl.paused;
-    ui.videoPlay.dataset.playing = playing ? 'true' : 'false';
-    ui.videoPlay.classList.toggle('playing', playing);
-    ui.videoPlay.setAttribute('aria-label', playing ? 'Pause video' : 'Play video');
-  }
-  if (ui.videoMute) {
-    ui.videoMute.dataset.muted = ui.videoEl.muted ? 'true' : 'false';
-    ui.videoMute.setAttribute('aria-pressed', ui.videoEl.muted ? 'true' : 'false');
-  }
-  if (currentVideo) {
-    saveVideoState({ ...currentVideo, position, duration });
-  }
+function videoLoadVolume() {
+  return ui.videoVolume ? Number(ui.videoVolume.value) : 100;
 }
 
-function showVideoSurface(mode) {
-  videoMode = mode;
-  if (ui.videoStage) ui.videoStage.classList.toggle('loaded', Boolean(mode));
-  if (ui.videoEl) ui.videoEl.classList.toggle('hidden', mode !== 'direct');
-  if (ui.videoFrame) ui.videoFrame.classList.toggle('hidden', mode !== 'youtube');
-  if (ui.videoEmpty) ui.videoEmpty.classList.toggle('hidden', Boolean(mode));
+function videoLoadRate() {
+  return ui.videoRate ? Number(ui.videoRate.value) || 1 : 1;
 }
 
-function clearVideoElement() {
-  if (!ui.videoEl) return;
-  try {
-    ui.videoEl.pause();
-    ui.videoEl.removeAttribute('src');
-    ui.videoEl.load();
-  } catch (error) {
-    /* already cleared */
-  }
-}
-
-function stopYtPolling() {
-  if (ytStateTimer) clearInterval(ytStateTimer);
-  ytStateTimer = null;
-}
-
-function postYouTube(func, args = []) {
-  try {
-    if (!ui.videoFrame || !ui.videoFrame.contentWindow) return;
-    ui.videoFrame.contentWindow.postMessage(
-      JSON.stringify({ event: 'command', func, args }),
-      'https://www.youtube-nocookie.com'
-    );
-  } catch (error) {
-    /* the frame has not loaded yet */
-  }
-}
-
-function applyYtInfo(info) {
-  if (!info) return;
-  const duration = Number(info.duration) || 0;
-  const position = Number(info.currentTime) || 0;
-  if (ui.videoSeek && duration) {
-    ui.videoSeek.max = String(Math.round(duration));
-    if (!videoDragging) ui.videoSeek.value = String(Math.min(Math.round(position), Math.round(duration)));
-  }
-  if (ui.videoElapsed) ui.videoElapsed.textContent = formatTime(position);
-  if (ui.videoDuration && duration) ui.videoDuration.textContent = formatTime(duration);
-  const playing = Number(info.playerState) === 1;
-  if (ui.videoPlay) {
-    ui.videoPlay.dataset.playing = playing ? 'true' : 'false';
-    ui.videoPlay.classList.toggle('playing', playing);
-  }
-  if (currentVideo) saveVideoState({ ...currentVideo, position, duration });
-}
-
-window.addEventListener('message', (event) => {
-  if (!/^https:\/\/(www\.)?youtube(-nocookie)?\.com$/.test(event.origin)) return;
-  if (ui.videoFrame && event.source && event.source !== ui.videoFrame.contentWindow) return;
-  let data = event.data;
-  if (typeof data === 'string') {
-    try {
-      data = JSON.parse(data);
-    } catch (error) {
-      return;
-    }
-  }
-  if (!data || typeof data !== 'object') return;
-  if (data.event === 'infoDelivery' && data.info) applyYtInfo(data.info);
-  if (data.event === 'onStateChange' && data.info !== undefined) applyYtInfo({ playerState: data.info });
-  if (data.event === 'onReady') setVideoStatus('YouTube is ready. Use the embed controls or the buttons here.', 'ok');
-  if (data.event === 'onError') {
-    const message = youtubeErrorText(data.info);
-    setVideoStatus(message, 'error');
-    toast(message, 'error');
-  }
-});
-
-async function loadYouTube(videoId, title, { autoplay = true, position = 0 } = {}) {
-  const origin = chrome.runtime.getURL('').replace(/\/$/, '');
-  const embed = youtubeEmbedUrl(videoId, origin, { autoplay, start: position });
-  if (!embed) {
-    setVideoStatus('That YouTube link does not contain a usable video id.', 'error');
-    return;
-  }
-  clearVideoElement();
-  stopYtPolling();
-  pauseMusicForVideo();
-  currentVideo = { kind: 'youtube', videoId, url: `https://www.youtube.com/watch?v=${videoId}`, title };
-  showVideoSurface('youtube');
-  ui.videoFrame.src = embed;
-  ui.videoFrame.classList.remove('hidden');
-  if (!IS_PIN && ui.videoRate) ui.videoRate.value = '1';
-  setVideoStatus(
-    'YouTube plays in YouTube’s own embed. Its ads, region rules and DRM stay in force.'
-  );
-  ytReadyAt = Date.now();
-  // The embed reports its state by postMessage; if it never does, say so instead of
-  // pretending the external buttons work.
-  ytStateTimer = setTimeout(() => {
-    if (videoMode === 'youtube' && Date.now() - ytReadyAt >= 5000) {
-      setVideoStatus(
-        'The YouTube embed did not report playback state. Use the controls inside the video; the buttons here may not reach it.',
-        'error'
-      );
-    }
-  }, 5200);
-  rememberVideo({ kind: 'youtube', videoId, url: currentVideo.url, title });
-}
-
-async function loadDirectVideo(url, title, { autoplay = true, position = 0, localId = '' } = {}) {
-  if (!ui.videoEl) return;
-  clearVideoElement();
-  stopYtPolling();
-  pauseMusicForVideo();
-  showVideoSurface('direct');
-  currentVideo = { kind: 'direct', url, localId, title };
-  ui.videoEl.src = url;
-  ui.videoEl.load();
-  ui.videoEl.volume = Math.min(1, Math.max(0, Number(ui.videoVolume ? ui.videoVolume.value : 100) / 100));
-  ui.videoEl.playbackRate = Number(ui.videoRate ? ui.videoRate.value : 1) || 1;
-  const seekTo = Number(position) || 0;
-  ui.videoEl.addEventListener(
-    'loadedmetadata',
-    () => {
-      if (seekTo > 0 && seekTo < (ui.videoEl.duration || 0)) {
-        try {
-          ui.videoEl.currentTime = seekTo;
-        } catch (error) {
-          /* the seek is optional */
-        }
-      }
+if (!IS_MINI && ui.videoStage) {
+  video = createVideoPlayer(
+    {
+      stage: ui.videoStage,
+      video: ui.videoEl,
+      frame: ui.videoFrame,
+      empty: ui.videoEmpty,
+      seek: ui.videoSeek,
+      elapsed: ui.videoElapsed,
+      duration: ui.videoDuration,
+      play: ui.videoPlay,
+      mute: ui.videoMute,
+      volume: ui.videoVolume,
+      rate: ui.videoRate,
+      status: ui.videoStatus
     },
-    { once: true }
-  );
-  if (autoplay) {
-    try {
-      await ui.videoEl.play();
-    } catch (error) {
-      setVideoStatus('Chrome blocked automatic video playback. Press play.', 'error');
+    {
+      onToast: toast,
+      onBeforePlay: () => pauseMusicForVideo(),
+      onChange: (snap) => {
+        if (ui.videoEmpty) ui.videoEmpty.classList.toggle('hidden', Boolean(snap && snap.kind));
+      },
+      onKindMismatch: () => {
+        const message = 'That source is audio. Add it in the Music tab.';
+        if (ui.videoNote) ui.videoNote.textContent = message;
+        toast(message, 'error');
+      },
+      onYouTube: (event) => {
+        if (!event) return;
+        if (event.event === 'error') {
+          const message = event.message || 'YouTube refused this video.';
+          if (IS_PIN) setPinStatus(message, 'error');
+          else toast(message, 'error');
+        }
+        if (
+          event.event === 'state' &&
+          event.state &&
+          event.state.playerState === 0 &&
+          IS_PIN &&
+          pinExitOnStop
+        ) {
+          setPinStatus('Playback finished. Closing the PIN window.');
+          setTimeout(() => window.close(), 600);
+        }
+      },
+      // Video positions obey the same "restore previous state" preference.
+      resumeAllowed: () => !pageSettings || pageSettings.startup !== 'empty'
     }
+  );
+}
+
+async function loadYouTube(videoId, title, opts = {}) {
+  if (!video) return false;
+  if (!videoId) {
+    setVideoStatus('That YouTube link does not contain a usable video id.', 'error');
+    return false;
   }
-  setVideoStatus(title ? `Loaded “${title}”.` : 'Video loaded.', 'ok');
+  return video.loadYouTube(videoId, title || 'YouTube video', {
+    autoplay: opts.autoplay !== false,
+    position: Number(opts.position) || 0,
+    volume: videoLoadVolume(),
+    rate: videoLoadRate()
+  });
 }
 
 /** Load any accepted source into the video surface. */
 async function loadVideoSource(raw, options = {}) {
+  if (!video) {
+    setVideoStatus('The video player is not ready yet.', 'error');
+    return false;
+  }
   const detected = classifySource(raw);
-  if (!detected.ok) {
-    setVideoStatus(detected.error, 'error');
-    if (ui.videoNote) ui.videoNote.textContent = detected.error;
-    return false;
-  }
-  if (detected.kind === 'audio') {
-    setVideoStatus(
-      'That link points at an audio file. Use the Music tab so it keeps playing in the background.',
-      'error'
-    );
-    return false;
-  }
-
-  // A link without a media extension may be anything. Ask the server what it really
-  // returns instead of pretending it is a video and showing a vague player error.
-  let target = detected;
-  if (!detected.videoId && !detected.format) {
-    setVideoStatus('Checking what that link returns…');
-    const probe = await sendRequest(MSG.MEDIA_PROBE, { url: detected.url }, { timeout: 25_000 });
-    if (!probe.success) {
-      setVideoStatus(probe.error || 'That link could not be checked, so it was not loaded.', 'error');
-      return false;
-    }
-    const info = probe.data || {};
-    if (info.kind === 'audio') {
-      setVideoStatus('The server says this is an audio file. Add it in the Music tab.', 'error');
-      return false;
-    }
-    if (info.kind !== 'file') {
-      setVideoStatus(
-        info.notice || 'That link does not return a video file, so there is nothing to play.',
-        'error'
-      );
-      return false;
-    }
-    target = {
-      ...detected,
-      url: info.finalUrl || detected.url,
-      title: info.title || detected.title,
-      notice: info.notice || ''
-    };
-  }
-
-  if (target.videoId) {
-    await loadYouTube(target.videoId, options.title || target.title, options);
-    if (ui.videoNote) ui.videoNote.textContent = target.notice;
-  } else {
-    await loadDirectVideo(target.url, options.title || target.title, options);
-    await rememberVideo({ kind: 'direct', url: target.url, title: options.title || target.title });
-    if (ui.videoNote) ui.videoNote.textContent = target.notice || '';
-  }
-  return true;
+  const ok = await video.load(raw, {
+    autoplay: options.autoplay !== false,
+    position: Number(options.position) || 0,
+    volume: videoLoadVolume(),
+    rate: videoLoadRate()
+  });
+  if (ui.videoNote) ui.videoNote.textContent = ok && detected.ok ? detected.notice || '' : '';
+  if (ok) renderVideoLibrary();
+  return ok;
 }
 
 function openVideoFromTrack(track) {
   if (!track) return;
-  if (track.kind === 'youtube') {
-    showTab('video');
+  showTab('video');
+  if (track.kind === 'youtube' && track.videoId) {
     loadYouTube(track.videoId, track.title, { autoplay: true });
-  } else if (track.kind === 'video' || track.source === 'local') {
+  } else {
     resolveAndLoadTrack(track);
   }
 }
 
 async function resolveAndLoadTrack(track) {
   showTab('video');
-  if (track.source === 'local') {
-    try {
-      const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open(PLAYER.DB_NAME, 1);
-        request.onupgradeneeded = () => {
-          const db = request.result;
-          if (!db.objectStoreNames.contains(PLAYER.DB_STORE)) db.createObjectStore(PLAYER.DB_STORE);
-        };
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      const blob = await new Promise((resolve, reject) => {
-        const tx = db.transaction(PLAYER.DB_STORE, 'readonly');
-        const request = tx.objectStore(PLAYER.DB_STORE).get(track.localId);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      db.close();
-      if (!blob) {
-        setVideoStatus('That local video is no longer stored. Add it again.', 'error');
-        return;
-      }
-      await loadDirectVideo(URL.createObjectURL(blob), track.title, {
-        autoplay: true,
-        position: Number(track.position) || 0
-      });
-      await rememberVideo({ kind: 'local', localId: track.localId, title: track.title });
-    } catch (error) {
-      setVideoStatus((error && error.message) || 'The local video could not be opened.', 'error');
-    }
-    return;
-  }
-  await loadVideoSource(track.url, { autoplay: true, title: track.title });
+  if (!track || !video) return false;
+  const payload =
+    track.source === 'local'
+      ? { source: 'local', kind: 'video', localId: track.localId, title: track.title || 'Video' }
+      : track;
+  const ok = await video.loadTrack(payload, {
+    autoplay: track.autoplay !== false,
+    position: Number(track.position) || 0,
+    volume: videoLoadVolume(),
+    rate: videoLoadRate()
+  });
+  if (ok) renderVideoLibrary();
+  return ok;
 }
 
 if (ui.videoLoad) {
@@ -781,124 +607,66 @@ if (ui.videoChooseFile && ui.videoFile) {
         setVideoStatus('That file is audio. Add it in the Music tab.', 'error');
         return;
       }
-      await resolveAndLoadTrack(track);
+      await resolveAndLoadTrack({ ...track, autoplay: true });
     } catch (error) {
       setVideoStatus((error && error.message) || 'The file could not be opened.', 'error');
     }
   });
 }
 
-// Direct video events.
-if (ui.videoEl) {
-  for (const name of ['timeupdate', 'loadedmetadata', 'durationchange', 'play', 'pause', 'volumechange', 'ratechange']) {
-    ui.videoEl.addEventListener(name, updateVideoLabels);
-  }
-  ui.videoEl.addEventListener('playing', () => {
-    pauseMusicForVideo();
-    setVideoStatus('Playing.', 'ok');
-  });
-  ui.videoEl.addEventListener('waiting', () => setVideoStatus('Buffering…'));
-  ui.videoEl.addEventListener('error', () => {
-    const code = ui.videoEl.error && ui.videoEl.error.code;
-    setVideoStatus(describeMediaError(code, ui.videoEl.src), 'error');
-  });
-  ui.videoEl.addEventListener('ended', () => {
-    setVideoStatus('Video finished.');
-  });
-}
-
-if (ui.videoSeek) {
-  ui.videoSeek.addEventListener('input', () => {
-    videoDragging = true;
-    if (ui.videoElapsed) ui.videoElapsed.textContent = formatTime(Number(ui.videoSeek.value));
-  });
-  ui.videoSeek.addEventListener('change', () => {
-    videoDragging = false;
-    const position = Number(ui.videoSeek.value) || 0;
-    if (videoMode === 'direct' && ui.videoEl) {
-      try {
-        ui.videoEl.currentTime = position;
-      } catch (error) {
-        /* ignore */
-      }
-    } else if (videoMode === 'youtube') {
-      postYouTube('seekTo', [position, true]);
-    }
-  });
-}
-
-if (ui.videoPlay) {
-  ui.videoPlay.addEventListener('click', async () => {
-    if (videoMode === 'direct' && ui.videoEl) {
-      if (ui.videoEl.paused) {
-        try {
-          await ui.videoEl.play();
-        } catch (error) {
-          setVideoStatus('The video could not start. Press play in the video controls.', 'error');
-        }
-      } else {
-        ui.videoEl.pause();
-      }
-    } else if (videoMode === 'youtube') {
-      postYouTube('playVideo');
-      setVideoStatus('Sent play to the YouTube embed. If nothing happens, use its own play button.');
-    } else {
-      setVideoStatus('Load a video first.', 'error');
-    }
-  });
-}
-
-if (ui.videoMute) {
-  ui.videoMute.addEventListener('click', () => {
-    if (videoMode === 'direct' && ui.videoEl) {
-      ui.videoEl.muted = !ui.videoEl.muted;
-      updateVideoLabels();
-    } else if (videoMode === 'youtube') {
-      postYouTube('mute');
-      toast('Sent mute to the YouTube embed.', 'ok');
-    }
-  });
-}
-
-if (ui.videoRate) {
-  ui.videoRate.addEventListener('change', () => {
-    const rate = Number(ui.videoRate.value) || 1;
-    if (videoMode === 'direct' && ui.videoEl) ui.videoEl.playbackRate = rate;
-    else if (videoMode === 'youtube') postYouTube('setPlaybackRate', [rate]);
-  });
-}
-
-if (ui.videoVolume) {
-  ui.videoVolume.addEventListener('input', () => {
-    if (videoMode === 'direct' && ui.videoEl) {
-      ui.videoEl.volume = Math.min(1, Math.max(0, Number(ui.videoVolume.value) / 100));
-    }
-  });
-}
-
 if (ui.videoClose) {
   ui.videoClose.addEventListener('click', () => {
-    clearVideoElement();
-    stopYtPolling();
-    if (ui.videoFrame) ui.videoFrame.removeAttribute('src');
-    showVideoSurface('');
-    currentVideo = null;
-    setVideoStatus('Video closed.');
-    try {
-      chrome.storage.local.remove(VIDEO_STATE_KEY);
-    } catch (error) {
-      /* ignore */
-    }
+    if (!video) return;
+    video.clear();
+    renderVideoLibrary();
+  });
+}
+
+async function togglePictureInPicture() {
+  if (!video) return;
+  const snap = video.snapshot();
+  if (!snap.kind) {
+    setVideoStatus('Load a video first.', 'error');
+    return;
+  }
+  const result = await video.requestPictureInPicture();
+  if (!result || !result.ok) {
+    setVideoStatus((result && result.error) || 'Chrome did not open Picture-in-Picture.', 'error');
+    return;
+  }
+  if (result.active) {
+    setVideoStatus(
+      result.kind === 'document'
+        ? 'YouTube is in Chrome Document Picture-in-Picture. Use “Back to player” in that window to return.'
+        : 'Picture-in-Picture is on. Video stays above other windows.',
+      'ok'
+    );
+  } else {
+    setVideoStatus('Picture-in-Picture closed. The video stays at the same position.', 'ok');
+  }
+}
+
+if (ui.videoPip) ui.videoPip.addEventListener('click', () => void togglePictureInPicture());
+if (ui.videoPin) ui.videoPin.addEventListener('click', () => void togglePictureInPicture());
+
+if (ui.videoRestart) {
+  ui.videoRestart.addEventListener('click', async () => {
+    if (!video) return;
+    await video.restart();
+    renderVideoLibrary();
   });
 }
 
 if (ui.videoFull) {
   ui.videoFull.addEventListener('click', async () => {
-    const target = videoMode === 'youtube' ? ui.videoStage : ui.videoEl;
-    if (!target) {
+    if (!video) return;
+    const snap = video.snapshot();
+    if (!snap.kind) {
       setVideoStatus('Load a video first.', 'error');
       return;
     }
+    const target = snap.mode === 'youtube' ? ui.videoStage : ui.videoEl;
+    if (!target) return;
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else await target.requestFullscreen();
@@ -908,183 +676,17 @@ if (ui.videoFull) {
   });
 }
 
-if (ui.videoPip) {
-  ui.videoPip.addEventListener('click', async () => {
-    if (videoMode !== 'direct' || !ui.videoEl) {
-      setVideoStatus(
-        'Picture-in-Picture works for direct video files. YouTube keeps its embed controls and does not allow it from here.',
-        'error'
-      );
-      return;
-    }
-    try {
-      if (document.pictureInPictureElement) await document.exitPictureInPicture();
-      else await ui.videoEl.requestPictureInPicture();
-    } catch (error) {
-      setVideoStatus('This video cannot enter Picture-in-Picture right now.', 'error');
-    }
-  });
-}
-
-// ------------------------------------------------------------------ document PiP ----\n
-let docPipWindow = null;
-let docPipRestore = null;
-
-function docPipAvailable() {
-  return typeof documentPictureInPicture !== 'undefined' && Boolean(documentPictureInPicture.requestWindow);
-}
-
-function closeDocPip() {
-  if (!docPipWindow) return;
-  try {
-    docPipWindow.close();
-  } catch (error) {
-    /* already closed */
-  }
-}
-
-/** A pinned control panel (audio) or a pinned video surface, kept above other windows. */
-async function openDocumentPip({ video = false } = {}) {
-  if (!docPipAvailable()) return null;
-  if (docPipWindow) {
-    docPipWindow.focus();
-    return docPipWindow;
-  }
-  const pip = await documentPictureInPicture.requestWindow({
-    width: video ? 440 : 320,
-    height: video ? 290 : 128
-  });
-  docPipWindow = pip;
-  pip.document.body.style.cssText =
-    'margin:0;background:#04070d;color:#e9f2ff;font:12px/1.4 Inter,Segoe UI,system-ui,sans-serif;overflow:hidden;';
-
-  if (video && ui.videoEl) {
-    const holder = pip.document.createElement('div');
-    holder.style.cssText = 'width:100%;height:100%;display:flex;background:#000;';
-    ui.videoEl.style.width = '100%';
-    ui.videoEl.style.height = '100%';
-    holder.append(ui.videoEl);
-    pip.document.body.append(holder);
-    docPipRestore = () => {
-      if (ui.videoStage && ui.videoEl) {
-        ui.videoEl.style.width = '';
-        ui.videoEl.style.height = '';
-        ui.videoStage.prepend(ui.videoEl);
-      }
-    };
-    setVideoStatus('Pinned video stays above other windows until you close it.', 'ok');
-  } else {
-    const wrap = pip.document.createElement('div');
-    wrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;padding:10px;';
-    const title = pip.document.createElement('div');
-    title.style.cssText = 'font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-    const row = pip.document.createElement('div');
-    row.style.cssText = 'display:flex;align-items:center;gap:8px;';
-    const button = (label, text) => {
-      const element = pip.document.createElement('button');
-      element.type = 'button';
-      element.textContent = label;
-      element.title = text;
-      element.style.cssText =
-        'border:1px solid #203249;background:#0a1420;color:#e9f2ff;border-radius:8px;padding:4px 10px;font:inherit;cursor:pointer;';
-      return element;
-    };
-    const playBtn = button('Play', 'Play or pause');
-    const prevBtn = button('Prev', 'Previous track');
-    const nextBtn = button('Next', 'Next track');
-    playBtn.addEventListener('click', () => controller && controller.command('toggle'));
-    prevBtn.addEventListener('click', () => controller && controller.command('prev'));
-    nextBtn.addEventListener('click', () => controller && controller.command('next'));
-    const paint = (state) => {
-      title.textContent = state && state.current ? state.current.title : 'Nothing playing';
-      playBtn.textContent = state && state.playing ? 'Pause' : 'Play';
-    };
-    paint(controller ? controller.state : null);
-    docPipRestore = () => {};
-    wrap.append(title);
-    row.append(prevBtn, playBtn, nextBtn);
-    wrap.append(row);
-    pip.document.body.append(wrap);
-    // Keep the pinned panel in step with the engine.
-    if (controller) {
-      const timer = setInterval(() => paint(controller.state), 800);
-      pip.addEventListener('pagehide', () => clearInterval(timer), { once: true });
-    }
-  }
-
-  pip.addEventListener(
-    'pagehide',
-    () => {
-      docPipWindow = null;
-      if (docPipRestore) docPipRestore();
-      docPipRestore = null;
-    },
-    { once: true }
-  );
-  return pip;
-}
-
-if (ui.videoPin) {
-  ui.videoPin.addEventListener('click', async () => {
-    if (!docPipAvailable()) {
-      setVideoStatus(
-        'This Chrome build has no Document Picture-in-Picture. Use Picture-in-Picture for direct video files. Chrome cannot keep a normal window above every app.',
-        'error'
-      );
-      return;
-    }
-    const wantVideo = videoMode === 'direct';
-    try {
-      await openDocumentPip({ video: wantVideo });
-      if (wantVideo) pauseMusicForVideo();
-      else setVideoStatus('Pinned the audio controls above other windows.', 'ok');
-    } catch (error) {
-      setVideoStatus('Chrome did not open the pinned window.', 'error');
-    }
-  });
-}
-
-// ------------------------------------------------------------- boolean persistence ----\n
 async function restoreVideoState() {
-  const state = await readVideoState();
-  if (!state || !state.kind) return;
-  if (IS_MINI) return;
-  if (state.kind === 'youtube' && state.videoId) {
-    await loadYouTube(state.videoId, state.title || 'YouTube video', {
-      autoplay: false,
-      position: state.position || 0
-    });
-    setVideoStatus('Restored your last video, paused. Press play to continue.', 'ok');
-  } else if (state.kind === 'direct' && state.url) {
-    await loadDirectVideo(state.url, state.title || 'Video', {
-      autoplay: false,
-      position: state.position || 0
-    });
-    setVideoStatus('Restored your last video, paused. Press play to continue.', 'ok');
-  } else if (state.kind === 'local' && state.localId) {
-    await resolveAndLoadTrack({ source: 'local', kind: 'video', localId: state.localId, title: state.title });
-    if (ui.videoEl) {
-      ui.videoEl.pause();
-      if (state.position) {
-        ui.videoEl.addEventListener(
-          'loadedmetadata',
-          () => {
-            try {
-              ui.videoEl.currentTime = state.position;
-            } catch (error) {
-              /* ignore */
-            }
-          },
-          { once: true }
-        );
-      }
-    }
-  }
+  if (IS_MINI || !video) return;
+  if (!pageSettings) await loadSettings().catch(() => {});
+  if (pageSettings && pageSettings.startup === 'empty') return;
+  const restored = await video.restore();
+  if (restored) renderVideoLibrary();
 }
 
 async function renderVideoLibrary() {
-  if (!ui.videoList) return;
-  const library = await readVideoLibrary();
+  if (!ui.videoList || IS_MINI) return;
+  const library = video ? await video.recentVideos() : await readVideoLibrary();
   const fromHistory = latestHistory.filter((item) => item.kind === 'video' || item.kind === 'youtube');
   const entries = [];
   const seen = new Set();
@@ -1113,17 +715,24 @@ async function renderVideoLibrary() {
     name.textContent = item.title || 'Video';
     const meta = document.createElement('span');
     meta.className = 'player-row-meta';
-    meta.textContent = item.kind === 'youtube' ? 'YouTube' : item.kind === 'local' ? 'Local file' : 'Direct link';
+    meta.textContent =
+      item.kind === 'youtube' ? 'YouTube' : item.kind === 'local' ? 'Local file' : 'Direct link';
     play.append(name, meta);
     play.addEventListener('click', () => {
       if (item.kind === 'youtube' && item.videoId) {
         showTab('video');
         loadYouTube(item.videoId, item.title, { autoplay: true });
-      } else if (item.kind === 'local' && item.localId) {
-        resolveAndLoadTrack({ source: 'local', kind: 'video', localId: item.localId, title: item.title });
+      } else if ((item.kind === 'local' || item.localId) && item.localId) {
+        resolveAndLoadTrack({
+          source: 'local',
+          kind: 'video',
+          localId: item.localId,
+          title: item.title,
+          autoplay: true
+        });
       } else if (item.url) {
         showTab('video');
-        loadVideoSource(item.url, { autoplay: true, title: item.title });
+        loadVideoSource(item.url, { autoplay: true });
       }
     });
     li.append(play);
@@ -1131,21 +740,87 @@ async function renderVideoLibrary() {
   }
 }
 
-// --------------------------------------------------------------- mini window ----\n
+// --------------------------------------------------------------- mini window ----
+let docPipWindow = null;
+let docPipRestore = null;
+
+function docPipAvailable() {
+  return typeof documentPictureInPicture !== 'undefined' && Boolean(documentPictureInPicture.requestWindow);
+}
+
+/** A pinned audio control panel for the mini music window. */
+async function openDocumentPip() {
+  if (!docPipAvailable()) return null;
+  if (docPipWindow) {
+    docPipWindow.focus();
+    return docPipWindow;
+  }
+  const pip = await documentPictureInPicture.requestWindow({ width: 320, height: 128 });
+  docPipWindow = pip;
+  pip.document.body.style.cssText =
+    'margin:0;background:#04070d;color:#e9f2ff;font:12px/1.4 Inter,Segoe UI,system-ui,sans-serif;overflow:hidden;';
+  const wrap = pip.document.createElement('div');
+  wrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;padding:10px;';
+  const title = pip.document.createElement('div');
+  title.style.cssText = 'font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+  const row = pip.document.createElement('div');
+  row.style.cssText = 'display:flex;align-items:center;gap:8px;';
+  const button = (label, hint) => {
+    const element = pip.document.createElement('button');
+    element.type = 'button';
+    element.textContent = label;
+    element.title = hint;
+    element.style.cssText =
+      'border:1px solid #203249;background:#0a1420;color:#e9f2ff;border-radius:8px;padding:4px 10px;font:inherit;cursor:pointer;';
+    return element;
+  };
+  const playBtn = button('Play', 'Play or pause');
+  const prevBtn = button('Prev', 'Previous track');
+  const nextBtn = button('Next', 'Next track');
+  playBtn.addEventListener('click', () => controller && controller.command('toggle'));
+  prevBtn.addEventListener('click', () => controller && controller.command('prev'));
+  nextBtn.addEventListener('click', () => controller && controller.command('next'));
+  const paint = (state) => {
+    title.textContent = state && state.current ? state.current.title : 'Nothing playing';
+    playBtn.textContent = state && state.playing ? 'Pause' : 'Play';
+  };
+  paint(controller ? controller.state : null);
+  docPipRestore = () => {};
+  wrap.append(title);
+  row.append(prevBtn, playBtn, nextBtn);
+  wrap.append(row);
+  pip.document.body.append(wrap);
+  if (controller) {
+    const timer = setInterval(() => paint(controller.state), 800);
+    pip.addEventListener('pagehide', () => clearInterval(timer), { once: true });
+  }
+  pip.addEventListener(
+    'pagehide',
+    () => {
+      docPipWindow = null;
+      if (docPipRestore) docPipRestore();
+      docPipRestore = null;
+    },
+    { once: true }
+  );
+  return pip;
+}
+
 async function openMiniWindow() {
   const minimizedBehavior = controller && controller.settings ? controller.settings.minimizedBehavior : 'continue';
   if (minimizedBehavior === 'stop') await controller?.command('stop', {}, { quiet: true });
   if (minimizedBehavior === 'pause') await controller?.command('pause', {}, { quiet: true });
-  if (videoIsPlaying()) {
-    // Video cannot move to a mini window without restarting the file, so the honest
-    // option is the browser's own Picture-in-Picture.
-    try {
-      await ui.videoEl.requestPictureInPicture();
+  if (videoIsPlaying() && video) {
+    // Move the real video into Chrome's Picture-in-Picture window from this click.
+    const result = await video.requestPictureInPicture();
+    if (result && result.ok && result.active) {
       toast('Video moved to Picture-in-Picture.', 'ok');
       return;
-    } catch (error) {
-      toast('This video cannot enter Picture-in-Picture. It will keep playing in a small window.', 'error');
     }
+    toast(
+      (result && result.error) || 'This video cannot enter Picture-in-Picture. It keeps playing in a small window.',
+      'error'
+    );
   }
   try {
     await chrome.windows.create({
@@ -1168,7 +843,9 @@ function summarizeDownload(item) {
     bits.push(`${item.percent || 0}%`);
     const speed = Number(item.speed) || 0;
     if (speed > 0) {
-      bits.push(speed > 1024 * 1024 ? `${(speed / (1024 * 1024)).toFixed(1)} MB/s` : `${Math.round(speed / 1024)} KB/s`);
+      bits.push(
+        speed > 1024 * 1024 ? `${(speed / (1024 * 1024)).toFixed(1)} MB/s` : `${Math.round(speed / 1024)} KB/s`
+      );
     }
   } else if (item.state === 'complete') bits.push('finished');
   else if (item.state === 'cancelled') bits.push('cancelled');
@@ -1185,6 +862,38 @@ const playerDownloads = createDownloadCenter({
   }
 });
 
+function ensureVideoDownloadPanel() {
+  if (!ui.videoDlPanel) return null;
+  ui.videoDlPanel.classList.remove('hidden');
+  if (!videoDlInstance) {
+    videoDlInstance = createDownloadPanel(ui.videoDlPanel, {
+      onToast: toast,
+      onStarted: () => {
+        if (playerDownloads && typeof playerDownloads.refresh === 'function') {
+          setTimeout(() => playerDownloads.refresh(), 600);
+        }
+      }
+    });
+  }
+  return videoDlInstance;
+}
+
+function ensureMusicDownloadPanel() {
+  if (!ui.musicDlPanel) return null;
+  ui.musicDlPanel.classList.remove('hidden');
+  if (!musicDlInstance) {
+    musicDlInstance = createDownloadPanel(ui.musicDlPanel, {
+      onToast: toast,
+      onStarted: () => {
+        if (playerDownloads && typeof playerDownloads.refresh === 'function') {
+          setTimeout(() => playerDownloads.refresh(), 600);
+        }
+      }
+    });
+  }
+  return musicDlInstance;
+}
+
 async function downloadMusicTrack() {
   const state = controller && controller.state;
   const track = state && state.current;
@@ -1198,58 +907,64 @@ async function downloadMusicTrack() {
     return;
   }
   if (track.kind === 'youtube' || isYouTubeUrl(track.url)) {
-    toast('YouTube does not authorize this extension to download its streams.', 'error');
-    return;
-  }
-  await playerDownloads.start({ url: track.url, title: track.title, format: extensionOf(track.url), kind: 'audio' });
-}
-
-async function downloadCurrentVideo() {
-  if (!currentVideo) {
-    toast('Load a video first, then download it.', 'error');
-    return;
-  }
-  if (currentVideo.kind === 'youtube' || isYouTubeUrl(currentVideo.url)) {
-    toast('YouTube controls this stream and does not authorize a download here.', 'error');
-    return;
-  }
-  if (currentVideo.localId) {
-    const result = await exportLocalFile(currentVideo.localId, currentVideo.title);
-    toast(result.success ? 'Export started through Chrome’s download manager.' : result.error, result.success ? 'ok' : 'error');
+    // YouTube audio uses the shared download service and the local engine.
+    const url = track.url || (track.videoId ? `https://www.youtube.com/watch?v=${track.videoId}` : '');
+    if (!url) {
+      toast('This YouTube track has no original watch link to download.', 'error');
+      return;
+    }
+    const panel = ensureMusicDownloadPanel();
+    if (!panel) {
+      toast('The download panel is not available in this window.', 'error');
+      return;
+    }
+    await panel.open({ url, title: track.title, thumbnail: track.artwork || '' });
     return;
   }
   await playerDownloads.start({
-    url: currentVideo.url,
-    title: currentVideo.title,
-    format: extensionOf(currentVideo.url),
-    kind: 'video'
+    url: track.url,
+    title: track.title,
+    format: extensionOf(track.url),
+    kind: 'audio'
   });
+}
+
+async function downloadCurrentVideo() {
+  if (!video) return;
+  const snap = video.snapshot();
+  if (!snap.kind) {
+    toast('Load a video first, then download it.', 'error');
+    return;
+  }
+  if (snap.localId) {
+    const result = await exportLocalFile(snap.localId, snap.title);
+    toast(result.success ? 'Export started through Chrome’s download manager.' : result.error, result.success ? 'ok' : 'error');
+    return;
+  }
+  // Always the original source link: the YouTube watch URL or the original file URL.
+  const url = snap.kind === 'youtube' && snap.videoId ? `https://www.youtube.com/watch?v=${snap.videoId}` : snap.url;
+  if (!url) {
+    toast('This video has no source link to download.', 'error');
+    return;
+  }
+  const panel = ensureVideoDownloadPanel();
+  if (!panel) {
+    toast('The download panel is not available in this window.', 'error');
+    return;
+  }
+  if (ui.videoDownloadNote) ui.videoDownloadNote.textContent = 'Checking the download source with the shared downloader…';
+  const thumb = snap.videoId ? `https://i.ytimg.com/vi/${snap.videoId}/hqdefault.jpg` : '';
+  await panel.open({
+    url,
+    title: snap.title || (snap.kind === 'youtube' ? 'YouTube video' : 'Video'),
+    thumbnail: thumb
+  });
+  if (ui.videoDownloadNote) ui.videoDownloadNote.textContent = '';
 }
 
 if (ui.download) ui.download.addEventListener('click', () => void downloadMusicTrack());
 if (ui.miniDownload) ui.miniDownload.addEventListener('click', () => void downloadMusicTrack());
 if (ui.videoDownload) ui.videoDownload.addEventListener('click', () => void downloadCurrentVideo());
-if (ui.videoRestart) {
-  ui.videoRestart.addEventListener('click', async () => {
-    if (!currentVideo) return;
-    const key = videoPositionKey(currentVideo);
-    if (key) await clearPosition('videos', key);
-    if (videoMode === 'direct' && ui.videoEl) {
-      try {
-        ui.videoEl.currentTime = 0;
-      } catch (error) {
-        /* ignore */
-      }
-      await ui.videoEl.play().catch(() => {});
-      setVideoStatus('Started again from the beginning.', 'ok');
-    } else if (videoMode === 'youtube') {
-      postYouTube('seekTo', [0, true]);
-      setVideoStatus('Sent the video back to the beginning.', 'ok');
-    }
-    if (currentVideo) saveVideoState({ ...currentVideo, position: 0 });
-  });
-}
-
 if (ui.miniPlayer) ui.miniPlayer.addEventListener('click', openMiniWindow);
 
 async function initMini() {
@@ -1282,7 +997,7 @@ async function initMini() {
         return;
       }
       try {
-        await openDocumentPip({ video: false });
+        await openDocumentPip();
       } catch (error) {
         toast('The pinned window could not open.', 'error');
       }
@@ -1317,7 +1032,13 @@ function setPinStatus(message, kind = '') {
     ui.pinStatus.classList.toggle('error', kind === 'error');
     ui.pinStatus.classList.toggle('ok', kind === 'ok');
   }
-  void writePinStatus({ mode: PIN_MODE, pip: Boolean(document.pictureInPictureElement), playing: videoIsPlaying(), note: message });
+  const snap = video ? video.snapshot() : null;
+  void writePinStatus({
+    mode: PIN_MODE,
+    pip: Boolean(document.pictureInPictureElement) || Boolean(snap && snap.pipActive),
+    playing: videoIsPlaying(),
+    note: message
+  });
 }
 
 async function readPinSettings() {
@@ -1331,19 +1052,21 @@ async function readPinSettings() {
 
 function setupVideoSession() {
   if (!('mediaSession' in navigator)) return;
+  const snap = video ? video.snapshot() : null;
   try {
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: (currentVideo && currentVideo.title) || 'FUTURE XY video',
+      title: (snap && snap.title) || 'FUTURE XY video',
       artist: 'FUTURE XY Media Player',
       album: PIN_MODE === 'audio' ? 'PIN audio' : 'PIN video'
     });
+    const position = () => (video ? Number(video.snapshot().position) || 0 : 0);
     const handlers = {
-      play: () => ui.videoEl && ui.videoEl.play().catch(() => {}),
-      pause: () => ui.videoEl && ui.videoEl.pause(),
-      seekbackward: () => ui.videoEl && (ui.videoEl.currentTime = Math.max(0, ui.videoEl.currentTime - 10)),
-      seekforward: () => ui.videoEl && (ui.videoEl.currentTime = ui.videoEl.currentTime + 10),
+      play: () => video && video.play(),
+      pause: () => video && video.pause(),
+      seekbackward: () => video && video.seek(Math.max(0, position() - 10)),
+      seekforward: () => video && video.seek(position() + 10),
       seekto: (details) => {
-        if (ui.videoEl && Number.isFinite(details.seekTime)) ui.videoEl.currentTime = details.seekTime;
+        if (video && Number.isFinite(details.seekTime)) video.seek(details.seekTime);
       }
     };
     for (const [action, handler] of Object.entries(handlers)) {
@@ -1362,8 +1085,16 @@ function waitForPinMedia(timeout = 20_000) {
   return new Promise((resolve) => {
     const started = Date.now();
     const tick = () => {
-      if (videoMode === 'direct' && ui.videoEl && ui.videoEl.readyState >= 1) return resolve(true);
-      if (videoMode === 'youtube' && ui.videoFrame && ui.videoFrame.src) return resolve(true);
+      if (video) {
+        const snap = video.snapshot();
+        if (snap.mode === 'direct' && ui.videoEl && (ui.videoEl.readyState >= 1 || ui.videoEl.error)) {
+          return resolve(true);
+        }
+        if (snap.mode === 'youtube') {
+          const state = video.getYouTubeState();
+          if (state.ready || state.errorCode) return resolve(true);
+        }
+      }
       if (Date.now() - started > timeout) return resolve(false);
       setTimeout(tick, 150);
     };
@@ -1382,66 +1113,103 @@ async function currentWindowId() {
 
 /**
  * Apply one PIN mode for real.
- * Video = Chrome Picture-in-Picture (entered here, with a gesture when Chrome asks
- * for one). Audio = no PiP, minimized window, the same media element keeps playing
- * so the position and the sound never restart.
+ *   Video = real Chrome Picture-in-Picture. A direct file uses the video element PiP;
+ *           a YouTube embed uses Chrome's Document Picture-in-Picture window, because
+ *           a cross-origin parent cannot put YouTube's inner video into element PiP.
+ *   Audio = the image is hidden with CSS (the media stays rendered and playing), the
+ *           window stays open with working controls, and an optional Document
+ *           Picture-in-Picture control window can stay above other windows.
  */
 async function applyPinMode(mode) {
   const wanted = mode === 'audio' ? 'audio' : 'video';
   const winId = await currentWindowId();
+  if (!video) {
+    setPinStatus('There is no video to pin. Load a video first.', 'error');
+    return false;
+  }
+  const snap = video.snapshot();
+  if (!snap.kind) {
+    setPinStatus('There is no video to pin. Load a video first.', 'error');
+    return false;
+  }
+
   if (wanted === 'audio') {
-    if (document.pictureInPictureElement) {
-      try {
-        await document.exitPictureInPicture();
-      } catch (error) {
-        /* already closed */
-      }
+    if (snap.pipActive || document.pictureInPictureElement) {
+      video.closePictureInPicture();
     }
+    if (ui.videoStage) ui.videoStage.classList.add('audio-only');
+    document.body.classList.add('pin-audio');
     try {
-      if (winId) await chrome.windows.update(winId, { state: 'minimized' });
+      if (winId) await chrome.windows.update(winId, { state: 'normal', focused: true });
     } catch (error) {
-      setPinStatus('Chrome could not minimize this window. Audio keeps playing here.', 'error');
-      return false;
+      /* the window is already normal */
     }
-    setPinStatus('PIN audio only: the video image is hidden and the sound continues. Use the popup to return to video.', 'ok');
-    if (winId) void writePinState({ ...(await readPinState()), windowId: winId, mode: 'audio', startedAt: Date.now() });
+    if (ui.pinFloat) {
+      ui.pinFloat.textContent = 'Audio controls on top';
+      ui.pinFloat.classList.remove('hidden');
+      ui.pinFloat.title = 'Keep audio controls above other windows';
+    }
+    setPinStatus(
+      'PIN Audio Only: the video image is hidden and the sound continues. Press “Return to video” to show the picture again.',
+      'ok'
+    );
+    const prior = (await readPinState()) || {};
+    if (winId) {
+      void writePinState({ ...prior, windowId: winId, mode: 'audio', media: snap, startedAt: Date.now() });
+    }
+    // With a real click Chrome allows an always-on-top audio control window. Without
+    // one it refuses; the "Audio controls on top" button stays available.
+    const pipResult = await video.openAudioOnlyPip({
+      onReturnToVideo: () => {
+        void applyPinMode('video');
+      }
+    });
+    if (!pipResult.ok && ui.pinFloat) {
+      setPinStatus(
+        'PIN Audio Only: the image is hidden and the sound continues. Press “Audio controls on top” once to keep controls above other windows.',
+        'ok'
+      );
+    }
     return true;
   }
 
+  // PIN Video
+  video.closeAudioOnlyPip();
+  if (ui.videoStage) ui.videoStage.classList.remove('audio-only');
+  document.body.classList.remove('pin-audio');
+  if (ui.pinFloat) {
+    ui.pinFloat.textContent = 'Float above windows';
+    ui.pinFloat.classList.remove('hidden');
+    ui.pinFloat.title = 'Open Chrome Picture-in-Picture';
+  }
   try {
     if (winId) await chrome.windows.update(winId, { state: 'normal', focused: true });
   } catch (error) {
     /* the window is already normal */
   }
-
-  if (videoMode === 'youtube') {
-    setPinStatus(
-      'YouTube controls this embed and does not allow Picture-in-Picture from this window. The video keeps playing here; use the embed’s own PiP control if this Chrome build offers one.',
-      'error'
-    );
-    if (winId) void writePinState({ ...(await readPinState()), windowId: winId, mode: 'video', startedAt: Date.now() });
-    return false;
-  }
-  if (!ui.videoEl) {
-    setPinStatus('There is no video element to pin. Load a direct video first.', 'error');
-    return false;
-  }
-  if (document.pictureInPictureElement) {
+  if (snap.pipActive || document.pictureInPictureElement) {
     setPinStatus('PIN video is active in Chrome Picture-in-Picture.', 'ok');
     return true;
   }
-  try {
-    await ui.videoEl.requestPictureInPicture();
-    setPinStatus('PIN video is active in Chrome Picture-in-Picture.', 'ok');
-    if (winId) void writePinState({ ...(await readPinState()), windowId: winId, mode: 'video', startedAt: Date.now() });
-    return true;
-  } catch (error) {
+  const result = await video.requestPictureInPicture();
+  if (result && result.ok && result.active) {
     setPinStatus(
-      `Chrome did not enter Picture-in-Picture yet (${error && error.name ? error.name : 'no activation'}). Press “Float above windows” in this window once; the video keeps playing at the same position.`,
-      'error'
+      result.kind === 'document'
+        ? 'PIN video is active: YouTube is in Chrome Document Picture-in-Picture.'
+        : 'PIN video is active in Chrome Picture-in-Picture.',
+      'ok'
     );
-    return false;
+    const prior = (await readPinState()) || {};
+    if (winId) {
+      void writePinState({ ...prior, windowId: winId, mode: 'video', media: snap, startedAt: Date.now() });
+    }
+    return true;
   }
+  setPinStatus(
+    `${(result && result.error) || 'Chrome did not open Picture-in-Picture.'} The video keeps playing in this window. Press “Float above windows” to try again.`,
+    'error'
+  );
+  return false;
 }
 
 async function initPinMode() {
@@ -1454,13 +1222,25 @@ async function initPinMode() {
   if (ui.videoPin) ui.videoPin.classList.add('hidden');
 
   const pinSettings = await readPinSettings();
-  const exitOnStop = pinSettings.pinExitOnStop === true;
+  pinExitOnStop = pinSettings.pinExitOnStop === true;
 
   const ready = await waitForPinMedia();
   if (!ready) {
     setPinStatus('The pinned window could not load the media. Check the link and try again.', 'error');
     return;
   }
+  if (video && video.mode === 'youtube') {
+    const state = video.getYouTubeState();
+    if (state.errorCode) {
+      setPinStatus(youtubeErrorText(state.errorCode), 'error');
+      return;
+    }
+  }
+  if (video && video.mode === 'direct' && ui.videoEl && ui.videoEl.error) {
+    setPinStatus('The pinned video could not load. Read the error above.', 'error');
+    return;
+  }
+
   setupVideoSession();
   await applyPinMode(PIN_MODE);
 
@@ -1468,13 +1248,12 @@ async function initPinMode() {
   if (ui.pinAudio) ui.pinAudio.addEventListener('click', () => void applyPinMode('audio'));
   if (ui.pinUnpin) ui.pinUnpin.addEventListener('click', () => window.close());
   if (ui.pinFloat) {
-    ui.pinFloat.addEventListener('click', async () => {
-      if (!ui.videoEl) return;
-      try {
-        await ui.videoEl.requestPictureInPicture();
-        setPinStatus('PIN video is active in Chrome Picture-in-Picture.', 'ok');
-      } catch (error) {
-        setPinStatus('Chrome refused Picture-in-Picture for this video.', 'error');
+    ui.pinFloat.addEventListener('click', () => {
+      if (!video) return;
+      if (document.body.classList.contains('pin-audio')) {
+        void video.openAudioOnlyPip({ onReturnToVideo: () => void applyPinMode('video') });
+      } else {
+        void applyPinMode('video');
       }
     });
   }
@@ -1482,15 +1261,34 @@ async function initPinMode() {
   if (ui.videoEl) {
     ui.videoEl.addEventListener('enterpictureinpicture', () => {
       setPinStatus('PIN video is active in Chrome Picture-in-Picture.', 'ok');
-      if (ui.pinFloat) ui.pinFloat.classList.add('hidden');
     });
     ui.videoEl.addEventListener('leavepictureinpicture', () => {
-      setPinStatus('Picture-in-Picture closed. The video keeps playing in this pinned window.');
-      if (ui.pinFloat) ui.pinFloat.classList.remove('hidden');
+      if (document.body.classList.contains('pin-audio')) return;
+      setPinStatus(
+        'Picture-in-Picture closed. The video keeps playing in this pinned window. Press “Float above windows” to open it again.'
+      );
     });
   }
 
-  if (ui.videoEl && exitOnStop) {
+  // A fresh window has no user activation, so the automatic PiP attempt can be
+  // refused. One real click anywhere outside the PIN buttons tries again.
+  const firstGesture = (event) => {
+    if (event.target && event.target.closest && event.target.closest('#pinControls')) return;
+    window.removeEventListener('pointerdown', firstGesture, true);
+    if (document.body.classList.contains('pin-audio')) return;
+    const snap = video && video.snapshot();
+    if (!snap || !snap.kind || snap.pipActive) return;
+    void applyPinMode('video');
+  };
+  setTimeout(() => {
+    if (!IS_PIN || document.body.classList.contains('pin-audio')) return;
+    const snap = video && video.snapshot();
+    if (snap && snap.kind && !snap.pipActive) {
+      window.addEventListener('pointerdown', firstGesture, true);
+    }
+  }, 1400);
+
+  if (ui.videoEl && pinExitOnStop) {
     ui.videoEl.addEventListener('ended', () => {
       setPinStatus('Playback finished. Closing the PIN window.');
       setTimeout(() => window.close(), 600);
@@ -1498,13 +1296,6 @@ async function initPinMode() {
   }
 
   window.addEventListener('pagehide', () => {
-    try {
-      if (currentVideo) {
-        saveVideoState({ ...currentVideo, position: ui.videoEl ? ui.videoEl.currentTime : 0 });
-      }
-    } catch (error) {
-      /* the state is already stored by the timer */
-    }
     void clearPinState();
   });
 
@@ -1541,20 +1332,20 @@ function enterHandoffFullscreen() {
 /** A fresh document has no user activation, so PiP needs one click here. */
 function maybeRequestPip() {
   const attempt = async () => {
-    if (videoMode !== 'direct' || !ui.videoEl) {
-      setVideoStatus(
-        'YouTube keeps its own player. Press Picture-in-Picture inside the video to float it.',
-        'error'
-      );
+    if (!video || !video.snapshot().kind) {
+      setVideoStatus('Load a video first.', 'error');
       return;
     }
-    try {
-      await ui.videoEl.requestPictureInPicture();
-    } catch (error) {
+    const result = await video.requestPictureInPicture();
+    if (result && result.ok && result.active) {
       setVideoStatus(
-        'This pinned window keeps the video playing. Press PiP in this window to float it above other applications.',
-        'error'
+        result.kind === 'document'
+          ? 'YouTube is in Chrome Document Picture-in-Picture. Use “Back to player” in that window to return.'
+          : 'Picture-in-Picture is on. Video stays above other windows.',
+        'ok'
       );
+    } else {
+      setVideoStatus((result && result.error) || 'Chrome did not open Picture-in-Picture. Press the button in this window.', 'error');
     }
     window.removeEventListener('click', attempt);
   };
@@ -1567,27 +1358,33 @@ if (IS_MINI) {
     if (ui.miniStatus) ui.miniStatus.textContent = error.message || 'The mini player could not start.';
   });
 } else {
-  loadSettings().catch(() => {});
-  renderVideoLibrary().catch(() => {});
-  const requestedVideo = MINI_PARAMS.get('video');
-  if (requestedVideo) {
-    showTab('video');
-    loadVideoSource(requestedVideo, { autoplay: true, position: START_AT }).catch(() => {});
-  } else if (LOCAL_ID_PARAM) {
-    showTab('video');
-    resolveAndLoadTrack({
-      source: 'local',
-      kind: 'video',
-      localId: LOCAL_ID_PARAM,
-      title: 'Pinned video',
-      position: START_AT
-    }).catch(() => {});
-  } else {
-    restoreVideoState().catch(() => {});
-  }
-  if (IS_PIN) initPinMode().catch(() => {
-    setPinStatus('The PIN window could not start.', 'error');
-  });
-  else if (FULLSCREEN_REQUEST) enterHandoffFullscreen();
-  else if (PIP_REQUEST) maybeRequestPip();
+  // Wait for the settings answer first: that round trip also installs or repairs the
+  // YouTube Referer rule, so the first embed request already carries the Referer.
+  (async () => {
+    await loadSettings().catch(() => {});
+    renderVideoLibrary().catch(() => {});
+    const requestedVideo = MINI_PARAMS.get('video');
+    if (requestedVideo) {
+      showTab('video');
+      loadVideoSource(requestedVideo, { autoplay: true, position: START_AT }).catch(() => {});
+    } else if (LOCAL_ID_PARAM) {
+      showTab('video');
+      resolveAndLoadTrack({
+        source: 'local',
+        kind: 'video',
+        localId: LOCAL_ID_PARAM,
+        title: 'Pinned video',
+        position: START_AT,
+        autoplay: true
+      }).catch(() => {});
+    } else {
+      restoreVideoState().catch(() => {});
+    }
+    if (IS_PIN) {
+      initPinMode().catch(() => {
+        setPinStatus('The PIN window could not start.', 'error');
+      });
+    } else if (FULLSCREEN_REQUEST) enterHandoffFullscreen();
+    else if (PIP_REQUEST) maybeRequestPip();
+  })().catch(() => {});
 }

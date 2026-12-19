@@ -252,7 +252,7 @@ export function formatTime(seconds) {
  * scripts in extension pages. `origin` identifies this page, and the Referer that
  * YouTube requires is supplied by background/youtube-embed.js.
  */
-export function youtubeEmbedUrl(videoId, origin, { autoplay = false, start = 0 } = {}) {
+export function youtubeEmbedUrl(videoId, origin, { autoplay = false, start = 0, mute = false } = {}) {
   if (!/^[A-Za-z0-9_-]{6,20}$/.test(String(videoId || ''))) return '';
   const params = new URLSearchParams({
     enablejsapi: '1',
@@ -263,6 +263,7 @@ export function youtubeEmbedUrl(videoId, origin, { autoplay = false, start = 0 }
   if (origin) params.set('origin', origin);
   const offset = Math.max(0, Math.round(Number(start) || 0));
   if (offset) params.set('start', String(offset));
+  if (mute) params.set('mute', '1');
   return `https://www.youtube-nocookie.com/embed/${videoId}?${params.toString()}`;
 }
 
@@ -278,7 +279,7 @@ export function youtubeErrorText(code) {
     return 'The owner does not allow this video to play in embedded players (YouTube error 101). Open it on YouTube instead.';
   }
   if (value === 153) {
-    return 'YouTube error 153: the embedded player received no Referer header. FUTURE XY sets one for its own YouTube frames; if this still appears, this Chrome build or a proxy stripped the header. Open the video on YouTube instead.';
+    return 'YouTube error 153: YouTube did not accept the Referer header from this embed. FUTURE XY could not play this video inside the player. Open it on YouTube instead.';
   }
   return `YouTube refused to play this video (error ${value || 'unknown'}). Open it on YouTube instead.`;
 }
