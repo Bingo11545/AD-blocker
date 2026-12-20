@@ -232,6 +232,7 @@ export function createDownloadPanel(container, options = {}) {
     renderOptions(data);
     setNote(data.notice || 'Choose a format and download.', data.notice ? '' : 'ok');
     startBtn.disabled = !select.value;
+    updateStartLabel();
   }
 
   async function open(input) {
@@ -475,8 +476,15 @@ export function createDownloadPanel(container, options = {}) {
   retryBtn.addEventListener('click', () => void retry());
   openBtn.addEventListener('click', () => void openFile());
   folderBtn.addEventListener('click', () => void showFolder());
+  function updateStartLabel() {
+    const option = ((state.resolved && state.resolved.options) || []).find((item) => item.id === select.value);
+    const audio = option && (option.kind === 'audio' || /^audio\b/i.test(String(option.label || '')));
+    startBtn.textContent = audio ? 'Download audio' : 'Download';
+  }
+
   select.addEventListener('change', () => {
     startBtn.disabled = state.busy || !state.resolved || !select.value;
+    updateStartLabel();
   });
 
   return {

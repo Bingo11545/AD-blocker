@@ -77,6 +77,8 @@ const ui = {
   pasteNotice: document.getElementById('pasteNotice'),
   pasteInfo: document.getElementById('pasteInfo'),
   engineBar: document.getElementById('engineBar'),
+  engineDetails: document.getElementById('engineDetails'),
+  engineCheck: document.getElementById('engineCheck'),
   qualityField: document.getElementById('qualityField'),
   qualitySelect: document.getElementById('qualitySelect'),
   qualityHint: document.getElementById('qualityHint'),
@@ -1129,6 +1131,8 @@ createPasteDownloader({
   bar: ui.downloadBar,
   pct: ui.downloadPct,
   engineBar: ui.engineBar,
+  engineDetails: ui.engineDetails,
+  engineCheck: ui.engineCheck,
   onToast: (message, kind) => toast(message, kind),
   onStarted: () => jobsPanel.refresh(),
   onFinished: () => jobsPanel.refresh()

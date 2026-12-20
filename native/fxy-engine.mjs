@@ -129,25 +129,25 @@ function writeConfig(config) {
 
 // --------------------------------------------------------------------- tools ----
 
+/** Folders where the FUTURE XY Windows installer places managed tools. */
+function managedBinDirs() {
+  const dirs = [];
+  if (process.env.FXY_ENGINE_BIN) dirs.push(resolve(process.env.FXY_ENGINE_BIN));
+  const local = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
+  dirs.push(join(local, 'FUTURE XY', 'Download Engine', 'bin'));
+  return dirs;
+}
+
 function whichSync(name) {
   const path = process.env.PATH || '';
-  const exts = [''];
-  if (process.platform === 'win32') {
-    exts.push('.exe', '.cmd', '.bat', '.exe.exe');
-    // Windows also resolves "name.exe" when the command has no extension.
-    for (const dir of path.split(';')) {
-      if (!dir) continue;
-      for (const suffix of ['.exe', '.cmd', '.bat', '']) {
-        const candidate = join(dir, name + suffix);
-        if (existsSync(candidate)) return candidate;
-      }
+  const pathDirs = (process.platform === 'win32' ? path.split(';') : path.split(':')).filter(Boolean);
+  const suffixes = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
+  // Managed tools from the installer come first, then the user's PATH.
+  for (const dir of [...managedBinDirs(), ...pathDirs]) {
+    for (const suffix of suffixes) {
+      const candidate = join(dir, name + suffix);
+      if (existsSync(candidate)) return candidate;
     }
-    return null;
-  }
-  for (const dir of path.split(':')) {
-    if (!dir) continue;
-    const candidate = join(dir, name);
-    if (existsSync(candidate)) return candidate;
   }
   return null;
 }
@@ -155,8 +155,20 @@ function whichSync(name) {
 function detectTools() {
   return {
     ytDlp: whichSync('yt-dlp'),
-    ffmpeg: whichSync('ffmpeg')
+    ffmpeg: whichSync('ffmpeg'),
+    ffprobe: whichSync('ffprobe')
   };
+}
+
+/** First line of a tool's version output, or an empty string when it cannot run. */
+async function toolVersion(command, args) {
+  if (!command) return '';
+  const result = await run(command, args, { timeout: 6000 });
+  const text = `${result.stdout || ''}\n${result.stderr || ''}`;
+  const line = text.split(/\r?\n/).map((entry) => entry.trim()).find(Boolean) || '';
+  const ffmpegMatch = line.match(/^ff(?:mpeg|probe) version\s+(\S+)/i);
+  if (ffmpegMatch) return ffmpegMatch[1];
+  return line.slice(0, 80);
 }
 
 function run(command, args, { timeout = 60_000, onLine } = {}) {
@@ -741,8 +753,15 @@ async function handle(message) {
   try {
     if (action === 'ping') {
       const tools = detectTools();
+      const [ytDlpVersion, ffmpegVersion, ffprobeVersion] = await Promise.all([
+        toolVersion(tools.ytDlp, ['--version']),
+        toolVersion(tools.ffmpeg, ['-version']),
+        toolVersion(tools.ffprobe, ['-version'])
+      ]);
       ensureJobsDir();
       const config = readConfig();
+      const canYouTube = Boolean(tools.ytDlp && ytDlpVersion);
+      const canMerge = Boolean(tools.ffmpeg && tools.ffprobe && ffmpegVersion && ffprobeVersion);
       reply({
         host: HOST_NAME,
         version: VERSION,
@@ -751,9 +770,21 @@ async function handle(message) {
         downloadDir: config.downloadDir,
         defaultDir: defaultDownloadDir(),
         jobsDir: JOBS_DIR,
-        tools,
-        canYouTube: Boolean(tools.ytDlp),
-        canMerge: Boolean(tools.ffmpeg)
+        tools: {
+          ytDlp: tools.ytDlp || '',
+          ffmpeg: tools.ffmpeg || '',
+          ffprobe: tools.ffprobe || ''
+        },
+        components: {
+          node: { available: true, version: process.version, path: process.execPath },
+          ytDlp: { available: canYouTube, version: ytDlpVersion, path: tools.ytDlp || '' },
+          ffmpeg: { available: Boolean(ffmpegVersion), version: ffmpegVersion, path: tools.ffmpeg || '' },
+          ffprobe: { available: Boolean(ffprobeVersion), version: ffprobeVersion, path: tools.ffprobe || '' }
+        },
+        ready: canYouTube && canMerge,
+        canYouTube,
+        canMerge,
+        managedBin: managedBinDirs()[0]
       });
       return;
     }
@@ -862,9 +893,16 @@ async function handle(message) {
       const tools = detectTools();
 
       if (platform === 'youtube' && !tools.ytDlp) {
-        fail('yt-dlp is not installed on this computer, so YouTube videos cannot be saved. Install yt-dlp and try again.');
+        fail('yt-dlp is not installed on this computer, so YouTube videos cannot be saved. Run the FUTURE XY Windows installer, then try again.');
         return;
       }
+
+      // Merging needs both ffmpeg and ffprobe. Without ffprobe the worker gets no
+      // ffmpeg path, so it refuses a merged format honestly instead of failing late.
+      const jobTools = {
+        ytDlp: tools.ytDlp || '',
+        ffmpeg: tools.ffmpeg && tools.ffprobe ? tools.ffmpeg : ''
+      };
 
       const job = {
         jobId,
@@ -897,7 +935,7 @@ async function handle(message) {
           formatId,
           needsAudio: params.needsAudio === true,
           platform,
-          tools
+          tools: jobTools
         }
       };
       writeJobFile(job);
@@ -967,7 +1005,14 @@ async function handle(message) {
         updatedAt: Date.now(),
         finishedAt: 0
       };
-      job.spec = { ...(old.spec || {}), tools: detectTools() };
+      const retryTools = detectTools();
+      job.spec = {
+        ...(old.spec || {}),
+        tools: {
+          ytDlp: retryTools.ytDlp || '',
+          ffmpeg: retryTools.ffmpeg && retryTools.ffprobe ? retryTools.ffmpeg : ''
+        }
+      };
       writeJobFile(job);
       try {
         job.pid = startWorker(jobId);

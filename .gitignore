@@ -5,6 +5,11 @@ _metadata/
 # machine-specific).
 native/fxy-engine-host.bat
 native/com.futurexy.downloader.json
+native/install-settings.cmd
+installer/installer-config.json
+
+# Release build output (ZIPs, checksums, build-info.json).
+dist/
 
 # Packaged builds and signing keys must never be committed.
 *.zip

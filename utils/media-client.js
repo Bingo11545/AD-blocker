@@ -104,10 +104,18 @@ let engineCache = { at: 0, value: null };
 /** Cached engine status (30 s) so opening a view is not a native round trip each time. */
 export async function engineStatus(force = false) {
   if (!force && engineCache.value && Date.now() - engineCache.at < 30_000) return engineCache.value;
-  const response = await mediaRequest(MSG.ENGINE_STATUS, {}, { timeout: 20_000 });
+  const response = await mediaRequest(MSG.ENGINE_STATUS, {}, { timeout: 30_000 });
   const value = response.success
     ? { available: true, ...response.data }
-    : { available: false, error: response.error || 'The local engine did not answer.' };
+    : {
+        available: false,
+        ready: false,
+        canYouTube: false,
+        canMerge: false,
+        components: null,
+        code: response.code || '',
+        error: response.error || 'The local engine did not answer.'
+      };
   engineCache = { at: Date.now(), value };
   return value;
 }
@@ -262,6 +270,7 @@ export function createPasteDownloader(config) {
     bar,
     pct,
     engineBar,
+    engineDetails,
     engineCheck,
     engineDir,
     engineFolder,
@@ -269,6 +278,8 @@ export function createPasteDownloader(config) {
     onStarted,
     onFinished
   } = config;
+
+  const INSTALLER_URL = globalThis.FXY?.ENGINE_INSTALLER_URL || '';
 
   const state = {
     result: null,
@@ -293,27 +304,121 @@ export function createPasteDownloader(config) {
     if (tone) notice.classList.add(tone);
   }
 
+  function engineComponents(status) {
+    const source = status.components || null;
+    return [
+      {
+        label: 'Node.js',
+        available: source ? Boolean(source.node?.available) : Boolean(status.available),
+        version: source?.node?.version || status.node || '',
+        required: true
+      },
+      {
+        label: 'yt-dlp',
+        available: source ? Boolean(source.ytDlp?.available) : Boolean(status.canYouTube),
+        version: source?.ytDlp?.version || '',
+        required: true
+      },
+      {
+        label: 'FFmpeg',
+        available: source ? Boolean(source.ffmpeg?.available) : Boolean(status.canMerge),
+        version: source?.ffmpeg?.version || '',
+        required: true
+      },
+      {
+        label: 'FFprobe',
+        available: source ? Boolean(source.ffprobe?.available) : Boolean(status.canMerge),
+        version: source?.ffprobe?.version || '',
+        required: true
+      }
+    ];
+  }
+
   function renderEngine(status) {
     state.engine = status;
+    const available = Boolean(status.available);
+    const components = engineComponents(status);
+    const missing = available ? components.filter((item) => item.required && !item.available).map((item) => item.label) : [];
+    const ready = available && missing.length === 0;
+
     if (engineBar) {
-      if (status.available) {
-        const tool = status.canYouTube ? 'yt-dlp found' : 'yt-dlp not installed';
-        engineBar.textContent = `Local engine ready · ${tool}${status.canMerge ? ' · ffmpeg found' : ''}`;
+      if (ready) {
+        engineBar.textContent = 'Local engine ready';
         engineBar.className = 'engine-bar ok';
+      } else if (available) {
+        engineBar.textContent = `Local engine connected, but installation is incomplete: ${missing.join(', ')} missing`;
+        engineBar.className = 'engine-bar warn';
       } else {
-        engineBar.textContent = status.error || 'Local engine not installed.';
+        engineBar.textContent = status.error || 'Local engine is not available.';
         engineBar.className = 'engine-bar warn';
       }
     }
     if (engineFolder) {
       engineFolder.textContent = status.available && status.downloadDir ? status.downloadDir : '';
     }
+    if (engineDetails) {
+      engineDetails.textContent = '';
+      engineDetails.classList.toggle('hidden', ready);
+      if (!ready) {
+        if (available) {
+          const list = el('ul', 'engine-components');
+          for (const item of components) {
+            const row = el('li', `engine-component ${item.available ? 'ok' : 'missing'}`);
+            row.append(el('span', 'engine-component-name', item.label));
+            row.append(
+              el(
+                'span',
+                'engine-component-state',
+                item.available
+                  ? `Installed${item.version ? ` · ${item.version}` : ''}`
+                  : 'Missing — run the FUTURE XY Windows installer'
+              )
+            );
+            list.append(row);
+          }
+          engineDetails.append(list);
+        }
+        const guide = el('p', 'engine-guide');
+        guide.textContent = available
+          ? `Missing components: ${missing.join(', ')}. The FUTURE XY Download Engine is installed separately on Windows. The extension never installs software by itself.`
+          : 'The FUTURE XY Download Engine is a separate Windows installation. The extension does not install software by itself. Run the installer on this PC, then restart Chrome or reload FUTURE XY.';
+        engineDetails.append(guide);
+        if (INSTALLER_URL) {
+          const link = document.createElement('a');
+          link.className = 'engine-install-link';
+          link.href = INSTALLER_URL;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = 'Open the FUTURE XY Windows installer page';
+          engineDetails.append(link);
+        }
+        engineDetails.append(
+          el(
+            'p',
+            'engine-guide-note',
+            'After installation, Chrome may need a restart or the extension needs a reload. Then press Check engine to reconnect.'
+          )
+        );
+      }
+    }
   }
 
   async function refreshEngine(force = false) {
+    if (engineBar && force) {
+      engineBar.textContent = 'Checking the local engine…';
+      engineBar.className = 'engine-bar';
+    }
     const status = await engineStatus(force);
     renderEngine(status);
     return status;
+  }
+
+  function updateDownloadLabel() {
+    if (!downloadBtn) return;
+    const selected =
+      state.qualities.find((quality) => quality.id === qualitySelect?.value) || state.qualities[0] || null;
+    const audio = selected && (selected.kind === 'audio' || /^audio\b/i.test(String(selected.label || '')));
+    downloadBtn.textContent = audio ? 'Download audio' : 'Download video';
   }
 
   function setBusy(busy) {
@@ -346,7 +451,10 @@ export function createPasteDownloader(config) {
     if (qualitySelect) qualitySelect.textContent = '';
     if (qualityField) qualityField.classList.add('hidden');
     if (qualityHint) qualityHint.textContent = '';
-    if (downloadBtn) downloadBtn.disabled = true;
+    if (downloadBtn) {
+      downloadBtn.disabled = true;
+      downloadBtn.textContent = 'Download video';
+    }
   }
 
   function stopStatus() {
@@ -526,6 +634,7 @@ export function createPasteDownloader(config) {
     }
 
     if (downloadBtn) downloadBtn.disabled = !canDownload();
+    updateDownloadLabel();
   }
 
   async function measure(result) {
@@ -571,14 +680,14 @@ export function createPasteDownloader(config) {
     const status = await refreshEngine(true);
     if (!status.available) {
       setNotice(
-        `${result.notice || ''} The local engine is not installed, so no formats can be listed.`.trim(),
+        `${result.notice || ''} The local engine is not installed, so no formats can be listed. Run the FUTURE XY Windows installer shown below, then press Check engine.`.trim(),
         'warn'
       );
       return;
     }
     if (!status.canYouTube) {
       setNotice(
-        'The local engine is running, but yt-dlp was not found. Install yt-dlp (and ffmpeg for merged audio) on this computer, then press Detect again.',
+        'The local engine is running, but yt-dlp was not found. Run the FUTURE XY Windows installer again to add yt-dlp (and FFmpeg/FFprobe for merged audio), then press Detect again.',
         'warn'
       );
       return;
@@ -893,6 +1002,7 @@ export function createPasteDownloader(config) {
   if (cancelBtn) cancelBtn.addEventListener('click', () => cancel());
   if (clearBtn) clearBtn.addEventListener('click', () => clear());
   if (engineCheck) engineCheck.addEventListener('click', () => refreshEngine(true));
+  if (qualitySelect) qualitySelect.addEventListener('change', updateDownloadLabel);
   if (engineDir) {
     engineDir.addEventListener('click', async () => {
       engineDir.disabled = true;
@@ -915,8 +1025,8 @@ export function createPasteDownloader(config) {
     });
   }
 
-  // Show the engine state as soon as the surface opens.
-  refreshEngine(false).catch(() => {});
+  // Check the engine and every component as soon as the surface opens.
+  refreshEngine(true).catch(() => {});
 
   return { detect, download, cancel, clear, refreshEngine, state };
 }

@@ -44,13 +44,19 @@ extension says so instead of pretending.
 
 ## Install (Windows)
 
+For normal users, use the separate Windows installer: extract
+`future-xy-windows-installer-v<version>.zip` and run
+`installer\FUTURE-XY-Setup.cmd -ExtensionId <store-or-unpacked-id>`. It installs
+Node.js, yt-dlp, FFmpeg/FFprobe and this host with checksum checks and verifies
+the engine. The steps below are the manual route for development.
+
 1. Install Node.js 18 or newer and make sure `node --version` works in a terminal.
 2. Optional, for platform pages: install `yt-dlp` and `ffmpeg` (see the table above)
    and confirm `yt-dlp --version` and `ffmpeg -version` work.
 3. Run the installer from this folder. Open the folder first (or use the full path): in
    a terminal that is sitting in `C:\Windows\System32`, `native\install-windows.cmd`
    does not exist, which is the "The system cannot find the path specified" error.
-   With this project at `C:\Users\you\Documents\ad\AD-blocker`, use:
+   With the project at `C:\Users\you\Documents\ad\AD-blocker`, use:
 
    ```bat
    "C:\Users\you\Documents\ad\AD-blocker\native\install-windows.cmd"
@@ -65,30 +71,61 @@ extension says so instead of pretending.
    If Node is not on `PATH`, pass it explicitly:
 
    ```bat
-   install-windows.cmd "C:\Program Files\nodejs\node.exe"
+   install-windows.cmd --node "C:\Program Files\nodejs\node.exe"
    ```
 
+4. **Choose the extension ID.** The host manifest must list the extension in
+   `allowed_origins`. The installer never invents an ID:
+   - **Chrome Web Store install:** pass the store ID from the item URL or from
+     `chrome://extensions`:
+
+     ```bat
+     install-windows.cmd --extension-id abcdefghijklmnopabcdefghijklmnop
+     ```
+
+   - **Unpacked install:** the installer computes the unpacked ID with
+     `extension-id.mjs` when this folder is inside the project folder. You can
+     also copy the ID shown on `chrome://extensions` and pass it with
+     `--extension-id`.
+   - **Saved settings:** copy `install-settings.cmd.example` to
+     `install-settings.cmd` in this folder and set `FXY_EXTENSION_ID` (and
+     optionally `FXY_NODE_EXE`). The installer reads that file first; flags
+     override it. Do not share or commit `install-settings.cmd`.
+
    The installer writes `fxy-engine-host.bat` (a launcher that runs the engine with the
-   Node it found), `com.futurexy.downloader.json` next to it, and registers that manifest
-   in `HKCU\Software\Google\Chrome\NativeMessagingHosts` and
-   `HKCU\Software\Microsoft\Edge\NativeMessagingHosts`. It needs no administrator rights
-   and does not modify anything else on the system.
+   Node.js it found) and `com.futurexy.downloader.json` next to it, checks optional
+   tools, and registers the manifest in
+   `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.futurexy.downloader` and
+   `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.futurexy.downloader`.
+   It needs no administrator rights and does not modify unrelated files.
 
    Two manifest details matter and are handled for you: Chrome launches `path` directly
    and has **no `args` field**, so the host must be an executable or `.bat` (that is what
-   the launcher is for), and `allowed_origins` must name the extension. Chrome gives an
-   unpacked extension an id derived from its folder path, so the installer computes it
-   with `extension-id.mjs`. If you move the extension folder, run the installer again
-   (and pass the id as the second argument if you ever need to override it).
-4. Reload the extension on `chrome://extensions`, open the Video Downloader and press
+   the launcher is for), and `allowed_origins` must name the exact extension ID. If you
+   move an unpacked extension folder, run the installer again.
+
+5. Reload the extension on `chrome://extensions`, open the Video Downloader and press
    **Check engine**. The status line should read “Local engine ready”.
 
-To remove it, delete the two registry values and this folder:
+## Uninstall (Windows)
 
 ```bat
-reg delete "HKCU\Software\Google\Chrome\NativeMessagingHosts\com.futurexy.downloader" /f
-reg delete "HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.futurexy.downloader" /f
+uninstall-windows.cmd
 ```
+
+This is the same as `install-windows.cmd uninstall`. It removes only the two
+registry entries and the generated files `com.futurexy.downloader.json` and
+`fxy-engine-host.bat`. Engine data in `%APPDATA%\FUTURE XY Download Engine` is
+kept by default. Add `--remove-data` to delete it too:
+
+```bat
+uninstall-windows.cmd --remove-data
+```
+
+Downloaded files are never deleted. Delete this folder yourself after all
+downloads finish.
+
+Full option list: `install-windows.cmd --help`.
 
 ## Download folder
 
@@ -171,6 +208,9 @@ FUTURE XY download.
 
 The engine speaks the same protocol on stdin/stdout, so it can be tested without Chrome.
 See `scripts/engine-test.mjs` in the extension project for a complete example.
+`node verify-engine.mjs` sends one real ping through this protocol and prints a JSON
+result with every component status (`node`, `ytDlp`, `ffmpeg`, `ffprobe`) and `ready`.
+The Windows installer uses it for its final check.
 
 ## Troubleshooting
 

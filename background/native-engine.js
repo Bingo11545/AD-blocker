@@ -20,21 +20,40 @@ function hidden() {
   return !(globalThis.chrome && chrome.runtime && chrome.runtime.connectNative);
 }
 
+const INSTALL_HINT = 'Run the FUTURE XY Windows installer, then restart Chrome or reload FUTURE XY.';
+
+/** Turn a native messaging failure into a readable message plus a stable code. */
 function describeEngineError(message) {
   const text = String(message || '');
   if (!text) {
-    return 'The local download engine is not available. Install it once with native/install-windows.cmd, then reload FUTURE XY.';
+    return {
+      code: 'unavailable',
+      message: `The local download engine is not available. ${INSTALL_HINT}`
+    };
   }
   if (/not found|no such native application|specified native messaging host/i.test(text)) {
-    return 'The FUTURE XY Download Engine is not installed for this browser. Run native/install-windows.cmd once, then reload the extension.';
+    return {
+      code: 'host-missing',
+      message: `The FUTURE XY Download Engine is not installed for this browser. ${INSTALL_HINT}`
+    };
   }
   if (/forbidden|access to the specified native messaging host/i.test(text)) {
-    return 'Chrome blocked the local engine. Re-run native/install-windows.cmd and reload the extension.';
+    return {
+      code: 'host-forbidden',
+      message:
+        'Chrome blocked the local engine. The extension ID in the host manifest does not match this extension. Run the FUTURE XY Windows installer again and restart Chrome.'
+    };
   }
   if (/exited|disconnected|host has exited/i.test(text)) {
-    return 'The local engine closed the connection. Running downloads are not affected — reopen FUTURE XY to see their progress.';
+    return {
+      code: 'host-disconnected',
+      message: 'The local engine closed the connection. Running downloads are not affected — reopen FUTURE XY to see their progress and press Check engine to reconnect.'
+    };
   }
-  return `The local download engine could not be reached: ${text}`;
+  return {
+    code: 'error',
+    message: `The local download engine could not be reached: ${text}`
+  };
 }
 
 function openPort() {
@@ -54,7 +73,8 @@ function request(action, params = {}, timeout = REQUEST_TIMEOUT) {
     try {
       port = openPort();
     } catch (error) {
-      resolve({ success: false, data: null, error: describeEngineError(error?.message) });
+      const failure = describeEngineError(error?.message);
+      resolve({ success: false, data: null, error: failure.message, code: failure.code });
       return;
     }
 
@@ -76,7 +96,8 @@ function request(action, params = {}, timeout = REQUEST_TIMEOUT) {
       finish({
         success: false,
         data: null,
-        error: 'The local download engine did not answer in time. Check that Node.js is still installed and try again.'
+        code: 'host-timeout',
+        error: 'The local download engine did not answer in time. Check that Node.js is still installed and press Check engine again.'
       });
     }, timeout);
 
@@ -89,13 +110,15 @@ function request(action, params = {}, timeout = REQUEST_TIMEOUT) {
 
     port.onDisconnect.addListener(() => {
       const message = chrome.runtime.lastError?.message || '';
-      finish({ success: false, data: null, error: describeEngineError(message) });
+      const failure = describeEngineError(message);
+      finish({ success: false, data: null, error: failure.message, code: failure.code });
     });
 
     try {
       port.postMessage({ id, action, params });
     } catch (error) {
-      finish({ success: false, data: null, error: describeEngineError(error?.message) });
+      const failure = describeEngineError(error?.message);
+      finish({ success: false, data: null, error: failure.message, code: failure.code });
     }
   });
 }
@@ -103,6 +126,9 @@ function request(action, params = {}, timeout = REQUEST_TIMEOUT) {
 export async function enginePing() {
   const result = await request('ping', {});
   if (!result.success) return result;
+  const components = result.data?.components && typeof result.data.components === 'object' ? result.data.components : null;
+  const canYouTube = Boolean(result.data?.canYouTube ?? components?.ytDlp?.available);
+  const canMerge = Boolean(result.data?.canMerge ?? (components?.ffmpeg?.available && components?.ffprobe?.available));
   return {
     success: true,
     data: {
@@ -111,14 +137,18 @@ export async function enginePing() {
       host: result.data?.host || HOST,
       downloadDir: result.data?.downloadDir || '',
       defaultDir: result.data?.defaultDir || '',
-      node: result.data?.node || '',
+      node: result.data?.node || components?.node?.version || '',
       platform: result.data?.platform || '',
       tools: {
         ytDlp: Boolean(result.data?.tools?.ytDlp),
-        ffmpeg: Boolean(result.data?.tools?.ffmpeg)
+        ffmpeg: Boolean(result.data?.tools?.ffmpeg),
+        ffprobe: Boolean(result.data?.tools?.ffprobe)
       },
-      canYouTube: Boolean(result.data?.canYouTube),
-      canMerge: Boolean(result.data?.canMerge)
+      components,
+      ready: Boolean(result.data?.ready ?? (canYouTube && canMerge)),
+      canYouTube,
+      canMerge,
+      managedBin: result.data?.managedBin || ''
     },
     error: null
   };

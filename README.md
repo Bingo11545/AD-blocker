@@ -65,7 +65,10 @@ browser profile.
   duplicate detection and JSON/bookmark import and export — all local.
 - **Context menu**: block element, whitelist site, temporarily disable, save this
   page/link/selection, open Link Saver, open dashboard.
-- **No network calls except filter list downloads.**
+- **No account, no telemetry and no cloud service.** The extension contacts the
+  network only to download filter lists, inspect media links you scan or paste,
+  read page metadata for Link Saver, and download files you request. See
+  [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ---
 
@@ -85,7 +88,8 @@ After loading, open the popup once. The first filter list download happens
 automatically within a few minutes (or immediately via **Update filters**).
 
 To install in a Chromium browser that only accepts `.crx`/Web Store packages, see
-[Building a ZIP package](#building-a-zip-package).
+[Building a ZIP package](#building-a-zip-package). For all install options and the
+optional Windows download engine, see [docs/INSTALLATION.md](docs/INSTALLATION.md).
 
 ---
 
@@ -310,25 +314,35 @@ running, finished and failed downloads with their real paths, speeds and errors.
   `Downloads\FUTURE XY Downloads`, changeable with **Choose folder**), and existing
   files are never overwritten.
 
-Installation, removal, folder selection, the full message protocol and troubleshooting
-are documented in [`native/README.md`](native/README.md). Short version:
+**Simple Windows setup.** Use the `future-xy-windows-installer-v<version>.zip`
+release asset, extract it, and run:
 
 ```bat
-winget install yt-dlp.yt-dlp
-winget install Gyan.FFmpeg
-"C:\path\to\AD-blocker\native\install-windows.cmd"
+installer\FUTURE-XY-Setup.cmd -ExtensionId <chrome-web-store-id>
 ```
 
-Run the installer by its full path (or `cd` into the project first): typing
-`native\install-windows.cmd` while the prompt sits in `C:\Windows\System32` gives
-"The system cannot find the path specified". The installer writes a small
-`fxy-engine-host.bat` launcher, its manifest, and registers it for Chrome and Edge; it
-also computes the extension's id for `allowed_origins`, which Chrome requires. Re-run it
-if you move the folder.
+It checks Windows, installs Node.js 22 LTS if missing, installs or updates yt-dlp
+and FFmpeg/FFprobe from official sources with SHA-256 checksum checks, copies the
+native host to `%LOCALAPPDATA%\FUTURE XY\Download Engine`, writes the host manifest
+with your extension IDs, registers the host for detected Chromium browsers (HKCU),
+verifies every component through a real engine ping, and prints a report that ends
+with `FUTURE XY is ready!` only when all checks pass. It asks for permission before
+changes and can be cancelled. Run it again to update; uninstall with
+`Uninstall-FUTURE-XY.cmd` from the program folder. See
+[`installer/README.md`](installer/README.md) and
+[`docs/INSTALLATION.md`](docs/INSTALLATION.md).
 
-Then press **Check engine** in the Video Downloader. **Choose folder** opens a Windows
-folder picker. Without the engine, direct media files still download exactly as before
-through `chrome.downloads`.
+For development, the manual installer still works (`native/install-windows.cmd`,
+documented in [`native/README.md`](native/README.md)).
+
+The Video Downloader checks the engine automatically when it opens. When everything
+is installed the status reads **Local engine ready**. If a component is missing, the
+panel lists exactly which component (Node.js, yt-dlp, FFmpeg or FFprobe) is missing,
+shows a short installation guide and a link to the installer page, and **Check engine**
+reconnects after setup. The extension never installs software itself: it only shows
+the guide and opens the installer page in a browser tab. **Choose folder** opens a
+Windows folder picker. Without the engine, direct media files still download exactly
+as before through `chrome.downloads`.
 
 ### Downloader messaging contract
 
@@ -690,8 +704,11 @@ the implementation records or performs for real.
 
 ## Privacy
 
-- No account, no sync, no analytics, no external API.
-- The only network requests are the filter list downloads you enable.
+- No account, no sync, no analytics, no telemetry and no external API service.
+- Network requests happen only for filter list downloads (EasyList, EasyPrivacy and
+  the optional Peter Lowe list, with mirrors and any custom URL you set), media
+  probes for links you scan or paste, page metadata fetch when Link Saver saves a
+  URL, playback and downloads you start. Blocked URLs are never sent to a server.
 - No browsing history is collected. Only per-domain counters (`domain → count`) are
   stored so the popup can show "blocked on this site"; they are pruned and can be
   cleared at any time.
@@ -795,25 +812,33 @@ rejected. The toast reports added / duplicate / invalid counts.
 
 ## Building a ZIP package
 
-Use any ZIP tool, or:
+Use the build script. It needs Node.js 18 or newer and no npm packages:
 
 ```bash
-cd FUTURE-XY-AdBlocker
-rm -f ../future-xy-adblocker.zip
-zip -r ../future-xy-adblocker.zip . -x "*.git*" -x "scripts/*" -x "*.DS_Store"
+# manifest.json version is the source of truth; the tag must be v<version>
+node scripts/build-release.mjs --tag v1.7.0
 ```
 
-`scripts/` and `.git/` are development-only and should not be shipped. The packaged
-folder must keep `manifest.json` at its root.
+The script writes to `dist/`:
 
-To publish:
+- `future-xy-adblocker-v<version>.zip`: runtime folders only, with `manifest.json`
+  at the root. No `scripts/`, `native/`, `docs/`, `.git/`, `.github/`, `_metadata/`,
+  logs, archives or local machine files.
+- `future-xy-native-engine-v<version>.zip`: the optional Windows engine files.
+- `build-info.json` and `.sha256` files: version, tag, Git commit, file lists and
+  checksums.
 
-1. Zip the source (without `scripts/`, `.git/`).
-2. Optional: `chrome.exe --pack-extension=<path>` to produce a `.crx` + `.pem` for
-   enterprise/self-hosted distribution (keep the `.pem` private and back it up).
-3. For the Chrome Web Store, upload the ZIP in the developer dashboard. The
-   `declarativeNetRequestFeedback` permission is allowed but reviewable, so explain
-   the statistics use case in the submission form.
+The script writes the ZIP itself, reads it back, and checks that `manifest.json`
+parses and has the manifest version. It also scans package content for private
+keys, personal paths and local machine files. The ZIP is not signed. For a signed
+package, upload the ZIP to the Chrome Web Store.
+
+For the full CI/CD workflow (tests, ZIP build, GitHub Release, optional Chrome Web
+Store upload), see [docs/RELEASE.md](docs/RELEASE.md). The workflow is
+`.github/workflows/release.yml`. It runs on `v*` tags and on manual dispatch.
+
+The `declarativeNetRequestFeedback` permission is allowed but reviewable, so explain
+the statistics use case in the store submission form.
 
 ---
 
@@ -839,6 +864,12 @@ node scripts/validate.mjs
 # Compile/validate the pure JS logic (compiler, validators, storage helpers)
 node scripts/smoke-test.mjs
 
+# Build extension and native-engine ZIP packages into dist/
+node scripts/build-release.mjs --tag v1.7.0
+
+# Chrome Web Store API v2 upload (needs CHROME_* environment variables)
+node scripts/cws-publish.mjs --zip dist/future-xy-adblocker-v1.7.0.zip --build-info dist/build-info.json
+
 # Parse every JS file
 for f in background/*.js content/*.js popup/*.js dashboard/*.js settings/*.js utils/*.js video/*.js recorder/*.js links/*.js; do
   case "$f" in
@@ -850,6 +881,9 @@ done
 
 After changing source, click the reload icon on `chrome://extensions` and reload any
 open tabs.
+
+Docs: [Installation](docs/INSTALLATION.md), [Release and CI/CD](docs/RELEASE.md),
+[Privacy](docs/PRIVACY.md).
 
 ---
 

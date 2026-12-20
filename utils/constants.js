@@ -366,8 +366,12 @@
     dailyDays: 400
   };
 
+  /** Official page for the separate FUTURE XY Windows installer. */
+  const ENGINE_INSTALLER_URL = 'https://github.com/Bingo11545/AD-blocker/releases/latest';
+
   global.FXY = {
     MSG,
+    ENGINE_INSTALLER_URL,
     RULESET_IDS,
     ID_BASE,
     STAT_KEYS,

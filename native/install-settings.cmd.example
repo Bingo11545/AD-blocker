@@ -1,0 +1,16 @@
+@echo off
+rem Optional local settings for install-windows.cmd.
+rem Copy this file to install-settings.cmd in the same folder and edit the values.
+rem install-settings.cmd is a local file. Do not share it or commit it.
+
+rem Extension id used in the host manifest "allowed_origins".
+rem For a Chrome Web Store install: use the 32-letter id from the Web Store URL or
+rem from chrome://extensions.
+rem For a Load unpacked install: use the id that chrome://extensions shows for this
+rem folder (it is also printed by: node extension-id.mjs "<extension folder>").
+rem Leave empty to let the installer compute the unpacked id of a project folder.
+set "FXY_EXTENSION_ID="
+
+rem Full path to node.exe. Leave empty to use the first node.exe on PATH.
+rem Example: set "FXY_NODE_EXE=C:\Program Files\nodejs\node.exe"
+set "FXY_NODE_EXE="

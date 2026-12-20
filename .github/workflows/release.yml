@@ -1,0 +1,302 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      upload_to_chrome_web_store:
+        description: 'Upload the ZIP to the Chrome Web Store (needs all CWS secrets)'
+        type: boolean
+        required: false
+        default: false
+      submit_for_review:
+        description: 'Submit the uploaded version for review (only when upload is enabled)'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Validate and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Validate manifest, rulesets and pages
+        run: node scripts/validate.mjs
+
+      - name: Run smoke tests
+        run: node scripts/smoke-test.mjs
+
+      - name: Run native engine protocol tests
+        run: node scripts/engine-test.mjs
+
+  package:
+    name: Build release package
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      commit: ${{ steps.meta.outputs.commit }}
+      cws_ready: ${{ steps.cws.outputs.ready }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Check version and tag
+        id: meta
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -e "console.log(JSON.parse(require('fs').readFileSync('manifest.json','utf8')).version)")"
+          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){0,3}$ ]]; then
+            echo "::error::manifest.json version '$VERSION' is not a valid Chrome extension version."
+            exit 1
+          fi
+          for part in ${VERSION//./ }; do
+            if [ "$part" -gt 65535 ]; then
+              echo "::error::manifest.json version part $part is greater than 65535."
+              exit 1
+            fi
+          done
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+            if [ "$TAG" != "v$VERSION" ]; then
+              echo "::error::Tag '$TAG' does not match manifest.json version $VERSION (expected v$VERSION). Update manifest.json in a commit, then tag again."
+              exit 1
+            fi
+          else
+            TAG="v$VERSION"
+          fi
+          COMMIT="$(git rev-parse HEAD)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION; tag: $TAG; commit: $COMMIT" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Detect Chrome Web Store credentials
+        id: cws
+        shell: bash
+        env:
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in CHROME_EXTENSION_ID CHROME_PUBLISHER_ID CHROME_CLIENT_ID CHROME_CLIENT_SECRET CHROME_REFRESH_TOKEN; do
+            if [ -z "${!name:-}" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ "${#missing[@]}" -eq 0 ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "Chrome Web Store secrets: all present." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Chrome Web Store secrets missing: ${missing[*]}. This run is build-only." >> "$GITHUB_STEP_SUMMARY"
+            echo "CWS upload is not possible in this run. Missing secrets: ${missing[*]}"
+          fi
+
+      - name: Build release ZIP packages
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          COMMIT: ${{ steps.meta.outputs.commit }}
+        run: |
+          set -euo pipefail
+          node scripts/build-release.mjs --tag "$TAG" --commit "$COMMIT" --out dist
+          {
+            echo "### Packages"
+            echo "- Extension ZIP: \`dist/future-xy-adblocker-v${VERSION}.zip\`"
+            echo "- Native engine ZIP: \`dist/future-xy-native-engine-v${VERSION}.zip\`"
+            echo "- Windows installer ZIP: \`dist/future-xy-windows-installer-v${VERSION}.zip\`"
+            echo "- Version: \`${VERSION}\`; commit: \`${COMMIT}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify ZIP contents
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          ZIP="dist/future-xy-adblocker-v${VERSION}.zip"
+          unzip -t "$ZIP" > /dev/null
+          test -f "$ZIP"
+          unzip -Z1 "$ZIP" | grep -qx 'manifest.json'
+          unzip -p "$ZIP" manifest.json | node -e "
+            const chunks = [];
+            process.stdin.on('data', (chunk) => chunks.push(chunk));
+            process.stdin.on('end', () => {
+              const manifest = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+              if (manifest.version !== process.env.VERSION) {
+                console.error('ZIP manifest version ' + manifest.version + ' does not match ' + process.env.VERSION);
+                process.exit(1);
+              }
+              console.log('ZIP manifest OK: ' + manifest.name + ' ' + manifest.version);
+            });
+          "
+          if unzip -Z1 "$ZIP" | grep -Eq '^(scripts|native|docs|\.github|\.git|_metadata|node_modules)/'; then
+            echo "::error::Extension ZIP contains a development or machine-specific folder."
+            exit 1
+          fi
+          unzip -p "$ZIP" manifest.json > /dev/null
+          cat dist/build-info.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: future-xy-adblocker-v${{ steps.meta.outputs.version }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Create GitHub Release
+    needs: [test, package]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: future-xy-adblocker-v${{ needs.package.outputs.version }}
+          path: dist
+
+      - name: Reject duplicate release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.package.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::error::GitHub Release $TAG already exists. A released version must not be reused; increase manifest.json version and push a new tag."
+            exit 1
+          fi
+
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+          TAG: ${{ needs.package.outputs.tag }}
+          COMMIT: ${{ needs.package.outputs.commit }}
+        run: |
+          set -euo pipefail
+          ls -l dist
+          cat > release-notes.md <<NOTES
+          FUTURE XY AdBlocker ${TAG}
+
+          - Extension version: ${VERSION} (from manifest.json)
+          - Source commit: ${COMMIT}
+          - Extension ZIP: future-xy-adblocker-v${VERSION}.zip (load unpacked after extracting, or upload to the Chrome Web Store)
+          - Windows installer: future-xy-windows-installer-v${VERSION}.zip (installs Node.js, yt-dlp, FFmpeg/FFprobe and the native host)
+          - Native Windows engine files: future-xy-native-engine-v${VERSION}.zip (optional manual setup)
+          - Checksums and file lists: build-info.json and .sha256 files
+
+          The extension ZIP contains only runtime files. manifest.json is at the ZIP root.
+          NOTES
+          gh release create "$TAG" \
+            "dist/future-xy-adblocker-v${VERSION}.zip" \
+            "dist/future-xy-native-engine-v${VERSION}.zip" \
+            "dist/future-xy-windows-installer-v${VERSION}.zip" \
+            "dist/build-info.json" \
+            "dist/future-xy-adblocker-v${VERSION}.zip.sha256" \
+            "dist/future-xy-native-engine-v${VERSION}.zip.sha256" \
+            "dist/future-xy-windows-installer-v${VERSION}.zip.sha256" \
+            --title "FUTURE XY AdBlocker ${TAG}" \
+            --notes-file release-notes.md
+
+  publish:
+    name: Chrome Web Store upload
+    needs: [test, package]
+    if: >-
+      needs.package.outputs.cws_ready == 'true' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.upload_to_chrome_web_store == true) ||
+       (github.event_name == 'push' && vars.CWS_UPLOAD_ON_TAG == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    concurrency:
+      group: cws-publish
+      cancel-in-progress: false
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: future-xy-adblocker-v${{ needs.package.outputs.version }}
+          path: dist
+
+      - name: Upload and optionally submit for review
+        shell: bash
+        env:
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SUBMIT: ${{ inputs.submit_for_review }}
+          VAR_SUBMIT: ${{ vars.CWS_SUBMIT_FOR_REVIEW }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          submit="false"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$INPUT_SUBMIT" = "true" ]; then submit="true"; fi
+          elif [ "$VAR_SUBMIT" = "true" ]; then
+            submit="true"
+          fi
+          args=(--zip "dist/future-xy-adblocker-v${VERSION}.zip" --build-info dist/build-info.json --version "$VERSION")
+          if [ "$submit" = "true" ]; then
+            args+=(--submit)
+          fi
+          node scripts/cws-publish.mjs "${args[@]}"

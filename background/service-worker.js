@@ -728,7 +728,7 @@ async function scanYouTubeVideo(payload, sender) {
     if (!available) {
       notice =
         engine.error ||
-        'The local FUTURE XY Download Engine is not installed, so this video has no download source. Install it once with native/install-windows.cmd, then reload FUTURE XY.';
+        'The local FUTURE XY Download Engine is not installed, so this video has no download source. Run the separate FUTURE XY Windows installer, then restart Chrome or reload FUTURE XY.';
     } else if (!canYouTube) {
       notice =
         'The local engine is running but yt-dlp was not found, so no formats can be listed. Install yt-dlp and reopen this panel.';

@@ -35,13 +35,16 @@ export function extensionOf(url) {
 }
 
 export async function engineStatus(force = false) {
-  const response = await sendRequest(MSG.ENGINE_STATUS, {}, { timeout: 20_000 });
+  const response = await sendRequest(MSG.ENGINE_STATUS, {}, { timeout: 30_000 });
   if (!response.success || !response.data) {
     return {
       available: false,
       canYouTube: false,
       canMerge: false,
+      ready: false,
+      components: null,
       downloadDir: '',
+      code: response.code || '',
       error: response.error || 'The local download engine could not be reached.'
     };
   }
@@ -50,6 +53,11 @@ export async function engineStatus(force = false) {
     available: data.available === true,
     canYouTube: data.canYouTube === true,
     canMerge: data.canMerge === true,
+    ready: data.ready === true,
+    components: data.components || null,
+    node: data.node || '',
+    engineVersion: data.version || '',
+    managedBin: data.managedBin || '',
     downloadDir: data.downloadDir || '',
     error: response.error || ''
   };
@@ -100,7 +108,7 @@ export async function resolveDownload(url) {
         success: false,
         error:
           status.error ||
-          'The local FUTURE XY Download Engine is not installed, so YouTube has no authorized download source here. Install it once with native/install-windows.cmd, then reload FUTURE XY.',
+          'The local FUTURE XY Download Engine is not installed, so YouTube has no authorized download source here. Run the separate FUTURE XY Windows installer, then restart Chrome or reload FUTURE XY.',
         data: { ...base, options: [] }
       };
     }
@@ -108,7 +116,7 @@ export async function resolveDownload(url) {
       return {
         success: false,
         error:
-          'The local engine is running, but yt-dlp was not found, so no YouTube formats can be listed. Install yt-dlp (and ffmpeg for merged audio), then try again.',
+          'The local engine is running, but yt-dlp was not found, so no YouTube formats can be listed. Run the FUTURE XY Windows installer again to add yt-dlp (and ffmpeg/ffprobe for merged audio), then try again.',
         data: { ...base, options: [] }
       };
     }
@@ -140,7 +148,7 @@ export async function resolveDownload(url) {
         ? `The local engine reports ${options.length} downloadable format${options.length === 1 ? '' : 's'}.`
         : details.notice || info.notice || '';
     if (options.length && status.canMerge === false) {
-      notice = `${notice} ffmpeg was not found: formats marked “+ merged audio” need it. Install ffmpeg, or choose a format that already includes audio.`;
+      notice = `${notice} ffmpeg or ffprobe was not found: formats marked “+ merged audio” need both. Run the FUTURE XY Windows installer again, or choose a format that already includes audio.`;
     }
     const resolved = {
       ...base,
